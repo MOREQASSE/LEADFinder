@@ -17,7 +17,7 @@ const BUILT_IN_PRESETS = {
     mode: 'clients_excavator',
     keywords: {
       search_terms: 'need a website, looking for web developer, website design, build a website, web development, hire web developer, need web designer, ecommerce website, wordpress developer, shopify developer',
-      platforms: 'Reddit,Craigslist,Upwork,Mastodon,Indeed,HackerNews',
+      platforms: 'Reddit,Craigslist,Mastodon,Indeed,HackerNews',
       exclude_terms: 'free,cheap,budget,beginner,student project'
     }
   },
@@ -28,7 +28,7 @@ const BUILT_IN_PRESETS = {
     mode: 'job_hunter',
     keywords: {
       search_terms: 'network engineer,telecom engineer,network administrator,CCNA,CCNP,network security,VoIP,telecommunications,networking jobs,cisco engineer',
-      platforms: 'Indeed,HackerNews,Upwork,Reddit',
+      platforms: 'Indeed,HackerNews,Reddit',
       exclude_terms: 'intern,internship,student,junior,entry level'
     }
   },
@@ -38,7 +38,7 @@ const BUILT_IN_PRESETS = {
     description: 'Network and telecommunications internships',
     mode: 'internship_scout',
     keywords: {
-      search_terms: 'network engineer internship,telecom internship,network admin intern,CCNA intern,telecommunications internship,networking intern',
+      search_terms: 'network engineer internship,telecom internship,network admin intern,CCNA intern,telecommunications internship,networking intern,stage telecom,offre de stage telecom,stage PFE reseau,stagiaire telecom,stage PFA',
       platforms: 'Indeed,Upwork,Reddit',
       exclude_terms: 'senior,lead,manager,principal,5+ years,10 years'
     }
@@ -50,7 +50,7 @@ const BUILT_IN_PRESETS = {
     mode: 'job_hunter',
     keywords: {
       search_terms: 'cybersecurity engineer,security engineer,penetration tester,ethical hacker,security analyst,infosec engineer,CISO,security architect,blue team,red team,SIEM,soc analyst',
-      platforms: 'Indeed,HackerNews,Upwork,Reddit',
+      platforms: 'Indeed,HackerNews,Reddit',
       exclude_terms: 'intern,internship,student,junior,entry level'
     }
   },
@@ -60,7 +60,7 @@ const BUILT_IN_PRESETS = {
     description: 'Cybersecurity engineering internships',
     mode: 'internship_scout',
     keywords: {
-      search_terms: 'cybersecurity internship,security engineer intern,penetration testing intern,security analyst intern,ethical hacker intern,infosec internship',
+      search_terms: 'cybersecurity internship,security engineer intern,penetration testing intern,security analyst intern,ethical hacker intern,infosec internship,stage cybersecurite,offre de stage securite,stage PFE securite,stagiaire securite',
       platforms: 'Indeed,Upwork,Reddit',
       exclude_terms: 'senior,lead,manager,principal,5+ years,CISSP required'
     }
@@ -72,7 +72,7 @@ const BUILT_IN_PRESETS = {
     mode: 'clients_excavator',
     keywords: {
       search_terms: 'custom software,headless cms,nextjs,react native,mobile app development,automation,cloud architecture,aws consultant,Fractional CTO,devops engineer',
-      platforms: 'Reddit,Craigslist,Upwork,HackerNews',
+      platforms: 'Reddit,Craigslist,HackerNews',
       exclude_terms: 'free,cheap,intern,student,beginner,$15/hr'
     }
   },
@@ -82,7 +82,7 @@ const BUILT_IN_PRESETS = {
     description: 'Cast a massive net for any tech-related needs',
     keywords: {
       search_terms: 'need help,hire,looking for,developer,designer,programmer,coder,website,app,tech,support',
-      platforms: 'Reddit,Craigslist,Upwork,Indeed,HackerNews',
+      platforms: 'Reddit,Craigslist,Indeed,HackerNews',
       exclude_terms: 'free,scam,spam'
     }
   }
@@ -198,7 +198,7 @@ export default function SearchPresets() {
     saveAll(updates)
   }
 
-  const allPlatforms = ['Reddit', 'Craigslist', 'Upwork', 'Mastodon', 'Indeed', 'HackerNews', 'Google Alerts', 'Lionbridge']
+  const allPlatforms = ['Reddit', 'Craigslist', 'Mastodon', 'Indeed', 'HackerNews', 'Google Alerts', 'LinkedIn', 'Lionbridge']
 
   const togglePlatform = (platform) => {
     const current = customPlatforms.split(',').filter(p => p.trim())
@@ -209,15 +209,91 @@ export default function SearchPresets() {
     }
   }
 
+  const keywordPreview = (searchTerms) => {
+    const terms = (searchTerms || '').split(',').map(t => t.trim()).filter(Boolean)
+    if (terms.length === 0) return '—'
+    return terms.length <= 3 ? terms.join(' · ') : `${terms.slice(0, 3).join(' · ')} +${terms.length - 3}`
+  }
+
+  const platformCount = (platforms) => {
+    const n = (platforms || '').split(',').map(p => p.trim()).filter(Boolean).length
+    return `${n} platform${n === 1 ? '' : 's'}`
+  }
+
   const renderModeBadge = (mode) => {
     if (!mode || !MODE_SHORT[mode]) return null
     const m = MODE_SHORT[mode]
-    return <i className={`fa-solid ${m.icon} ${m.color} text-xs ml-2`} title={MODE_LABELS[mode]?.label}></i>
+    return <i className={`fa-solid ${m.icon} ${m.color} text-xs`} title={MODE_LABELS[mode]?.label}></i>
   }
 
   const renderActiveBadge = () => (
-    <span className="ml-auto bg-orange-500 border-[2px] border-black text-white text-[10px] font-black px-2 py-0.5 uppercase tracking-wider">Active</span>
+    <span className="bg-orange-500 border-[2px] border-black text-white text-[10px] font-black px-2 py-0.5 uppercase tracking-wider">Active</span>
   )
+
+  const actionBtn = "bg-white border-[2px] border-black text-gray-500 font-black text-[10px] uppercase tracking-wider px-2.5 py-1 hover:shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[-0.5px] hover:translate-y-[-0.5px] transition-all"
+
+  const renderPresetRow = (preset, id, custom) => {
+    const active = activePreset === id
+    return (
+      <div key={id}
+        onClick={() => loadPreset(id)}
+        className={`cursor-pointer border-[3px] border-black transition-all flex items-center gap-3 px-3 py-2.5 ${
+          active
+            ? 'bg-orange-50 shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] translate-x-[-1px] translate-y-[-1px]'
+            : 'bg-white shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[-1px] hover:translate-y-[-1px]'
+        }`}>
+        <span className="text-lg leading-none shrink-0">{preset.icon || "\u2699\uFE0F"}</span>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className={`text-xs font-black uppercase tracking-wider truncate ${active ? 'text-orange-700' : 'text-gray-800'}`}>
+              {preset.name}
+            </span>
+            {renderModeBadge(preset.mode)}
+            {active && renderActiveBadge()}
+            {custom && (
+              <span className="bg-white border-[2px] border-black text-gray-500 text-[10px] font-black px-1.5 py-0 uppercase tracking-wider">Custom</span>
+            )}
+          </div>
+          <p className="text-[10px] font-bold text-gray-400 truncate mt-0.5">
+            {keywordPreview(preset.keywords?.search_terms)} &nbsp;·&nbsp; {platformCount(preset.keywords?.platforms)}
+          </p>
+        </div>
+        <div className="flex gap-1 shrink-0">
+          {!active && (
+            <button
+              onClick={(e) => { e.stopPropagation(); loadPreset(id); }}
+              className={`${actionBtn} hover:text-orange-500`}
+              title="Apply this preset">
+              Apply
+            </button>
+          )}
+          {custom ? (
+            <>
+              <button
+                onClick={(e) => { e.stopPropagation(); openEditor(preset); }}
+                className={`${actionBtn} hover:text-orange-500`}
+                title="Edit preset">
+                <i className="fa-solid fa-pen-to-square"></i> Edit
+              </button>
+              <button
+                onClick={(e) => deletePreset(e, preset.id)}
+                className={`${actionBtn} hover:text-red-500`}
+                title="Delete preset">
+                <i className="fa-solid fa-trash-can"></i> Del
+              </button>
+            </>
+          ) : (
+            <button
+              onClick={(e) => { e.stopPropagation(); openEditor({ ...preset, id, mode: preset.mode || '' }, true); }}
+              className={`${actionBtn} hover:text-orange-500`}
+              title="Fork as custom preset">
+              <i className="fa-solid fa-code-fork"></i> Fork
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="bg-white border-[4px] border-black shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] overflow-hidden">
@@ -235,79 +311,10 @@ export default function SearchPresets() {
         </button>
       </div>
       <div className="p-6 space-y-6">
-        {/* Preset Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {Object.entries(BUILT_IN_PRESETS).map(([id, preset]) => {
-            const active = activePreset === id
-            return (
-              <div key={id}
-                onClick={() => loadPreset(id)}
-                className={`cursor-pointer border-[3px] border-black transition-all ${
-                  active
-                    ? 'bg-orange-50 shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] translate-x-[-1px] translate-y-[-1px]'
-                    : 'bg-white shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] hover:shadow-[5px_5px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[-1px] hover:translate-y-[-1px]'
-                }`}>
-                <div className="p-4">
-                  <div className="flex items-center gap-2.5 mb-1.5">
-                    <span className="text-xl">{preset.icon}</span>
-                    <span className={`text-sm font-black uppercase tracking-wider ${active ? 'text-orange-700' : 'text-gray-700'}`}>
-                      {preset.name}
-                    </span>
-                    {active && renderActiveBadge()}
-                    {renderModeBadge(preset.mode)}
-                  </div>
-                  <p className="text-xs font-bold text-gray-500">{preset.description}</p>
-                  <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity hidden">
-                    {/* Fork button kept but hidden — can unhover to see */}
-                  </div>
-                  {/* Fork button */}
-                  <button
-                    onClick={(e) => { e.stopPropagation(); openEditor({ ...preset, id, mode: preset.mode || '' }, true); }}
-                    className={`mt-2 bg-white border-[2px] border-black text-gray-500 font-black text-[10px] uppercase tracking-wider px-2.5 py-1 hover:shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[-0.5px] hover:translate-y-[-0.5px] transition-all ${active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
-                    <i className="fa-solid fa-pen-to-square text-xs"></i> Fork
-                  </button>
-                </div>
-              </div>
-            )
-          })}
-
-          {/* Custom Presets */}
-          {customPresets.map((preset) => {
-            const active = activePreset === preset.id
-            return (
-              <div key={preset.id}
-                onClick={() => loadPreset(preset.id)}
-                className={`cursor-pointer border-[3px] border-black transition-all relative group ${
-                  active
-                    ? 'bg-purple-50 shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] translate-x-[-1px] translate-y-[-1px] border-purple-700'
-                    : 'bg-white shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] hover:shadow-[5px_5px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[-1px] hover:translate-y-[-1px]'
-                }`}>
-                <div className="p-4">
-                  <div className="flex items-center gap-2.5 mb-1.5">
-                    <span className="text-xl">{preset.icon || "\u2699\uFE0F"}</span>
-                    <span className={`text-sm font-black uppercase tracking-wider ${active ? 'text-purple-700' : 'text-gray-700'}`}>
-                      {preset.name}
-                    </span>
-                    {active && renderActiveBadge()}
-                    {renderModeBadge(preset.mode)}
-                  </div>
-                  <p className="text-xs font-bold text-gray-500">{preset.description}</p>
-                  <div className="flex gap-1 mt-2">
-                    <button
-                      onClick={(e) => { e.stopPropagation(); openEditor(preset); }}
-                      className="bg-white border-[2px] border-black text-gray-500 font-black text-[10px] uppercase tracking-wider px-2.5 py-1 hover:shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[-0.5px] hover:translate-y-[-0.5px] transition-all">
-                      <i className="fa-solid fa-pen-to-square text-xs"></i> Edit
-                    </button>
-                    <button
-                      onClick={(e) => deletePreset(e, preset.id)}
-                      className="bg-white border-[2px] border-black text-gray-500 font-black text-[10px] uppercase tracking-wider px-2.5 py-1 hover:shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[-0.5px] hover:translate-y-[-0.5px] hover:text-red-500 transition-all">
-                      <i className="fa-solid fa-trash-can text-xs"></i> Delete
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )
-          })}
+        {/* Preset rows (built-in + custom, compact) */}
+        <div className="space-y-2">
+          {Object.entries(BUILT_IN_PRESETS).map(([id, preset]) => renderPresetRow(preset, id, false))}
+          {customPresets.map((preset) => renderPresetRow(preset, preset.id, true))}
         </div>
 
         {/* Auto-Apply Config */}

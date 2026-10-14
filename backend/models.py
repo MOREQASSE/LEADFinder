@@ -134,6 +134,20 @@ class PortfolioProject(Base):
     client_name = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
+class Experience(Base):
+    __tablename__ = "experiences"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    company = Column(String, nullable=False, default="")
+    role = Column(String, nullable=False, default="")
+    location = Column(String, nullable=True)
+    start_date = Column(String, nullable=True)
+    end_date = Column(String, nullable=True)
+    is_current = Column(Boolean, default=False)
+    employment_type = Column(String, default="job")
+    description = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
 class Notification(Base):
     __tablename__ = "notifications"
     __table_args__ = (

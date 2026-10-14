@@ -3,6 +3,7 @@ import random
 import re
 import sys
 import threading
+import time
 from datetime import datetime
 from urllib.parse import urlencode, urlparse, urlunparse, parse_qs, urljoin
 
@@ -23,6 +24,39 @@ _USER_AGENT = (
     "Chrome/124.0.0.0 Safari/537.36"
 )
 _VIEWPORT = {"width": 1280, "height": 800}
+
+# Markers of bot-wall / challenge pages: never store these as descriptions.
+_CHALLENGE_MARKERS = (
+    "additional verification required",
+    "verify you are human",
+    "ray id",
+    "cloudflare",
+    "captcha",
+    "attention required",
+)
+
+
+def _looks_like_challenge(text: str) -> bool:
+    low = (text or "").lower()
+    return any(m in low for m in _CHALLENGE_MARKERS)
+
+
+def _canonical_job_url(href: str) -> str:
+    """Turn card hrefs (often sponsored /pagead/clk redirect links that rot)
+    into stable canonical job URLs when a jobkey is present."""
+    if not href:
+        return ""
+    if href.startswith("/"):
+        parsed = urlparse(href)
+        qs = parse_qs(parsed.query, keep_blank_values=True)
+        jk = (qs.get("jk") or [None])[0]
+        if jk:
+            return f"https://www.indeed.com/viewjob?jk={jk}"
+        return f"https://www.indeed.com{href}"
+    if href.startswith("http"):
+        return href
+    return urljoin("https://www.indeed.com/", href)
+
 
 # Salary-like pattern: $xx / £xx / numeric ranges
 _SALARY_RE = re.compile(
@@ -81,8 +115,12 @@ class IndeedScraper(BaseScraper):
             print(f"Indeed: could not query existing URLs: {e}")
             return set()
 
-    async def _build_search_urls(self) -> list[str]:
-        """Build Indeed search URLs from settings + geo context."""
+    async def _build_search_urls(self) -> tuple[list[str], list[str]]:
+        """Build Indeed search URLs from settings + geo context.
+
+        Returns (urls, keywords_used) so the caller can re-verify cards
+        against the actual query terms.
+        """
         base_keywords = await self._get_keywords()
         if not base_keywords:
             base_keywords = [
@@ -94,16 +132,20 @@ class IndeedScraper(BaseScraper):
 
         geo = await self._get_geo_context()
         location = geo.get("location", "")
+        mode = await self._get_mode()
 
         urls = []
         for kw in keywords[:3]:
             params = {"q": kw, "fromage": "14"}
             if location:
                 params["l"] = location
+            if mode == "internship_scout":
+                # Indeed job-type filter: true internships only.
+                params["jt"] = "internship"
             urls.append(
                 f"https://www.indeed.com/jobs?{urlencode(params)}"
             )
-        return urls
+        return urls, keywords[:3]
 
     # ------------------------------------------------------------------
     # Card extraction helpers (runs inside Playwright page context)
@@ -206,14 +248,16 @@ class IndeedScraper(BaseScraper):
                 desc_el = await page.query_selector(sel)
                 if desc_el:
                     text = (await desc_el.inner_text()).strip()
-                    if text and len(text) > 30:
+                    if text and len(text) > 30 and not _looks_like_challenge(text):
                         return text
 
             # Fallback: grab largest text block on page
             body_text = await page.inner_text("body")
-            if body_text:
+            if body_text and not _looks_like_challenge(body_text):
                 # Return first 2000 chars
                 return body_text[:2000]
+            if body_text:
+                print("Indeed: detail page is a bot-wall challenge, dropping description")
         except Exception as e:
             print(f"Indeed: description fetch error for {url}: {e}")
         return ""
@@ -228,7 +272,7 @@ class IndeedScraper(BaseScraper):
 
         base_exclude = await self._get_exclude()
         exclude_terms = await self._get_mode_exclude(base_exclude)
-        search_urls = await self._build_search_urls()
+        search_urls, used_keywords = await self._build_search_urls()
         existing_urls = await self._existing_urls()
 
         def run_in_thread():
@@ -292,9 +336,11 @@ class IndeedScraper(BaseScraper):
 
                         for card in all_cards:
                             href = card.get("href", "")
-                            if not href or not href.startswith("/"):
+                            if not href:
                                 continue
-                            job_url = f"https://www.indeed.com{href}"
+                            job_url = _canonical_job_url(href)
+                            if not job_url:
+                                continue
                             utm_url = _add_utm(job_url)
 
                             if (
@@ -309,6 +355,20 @@ class IndeedScraper(BaseScraper):
                             if any(
                                 ex in card["title"].lower()
                                 for ex in exclude_terms
+                            ):
+                                continue
+
+                            # Card-level keyword gate: Indeed relevance drifts
+                            # (e.g. "Senior AI Forward Engineer" for a network
+                            # query). The query terms must appear in the card.
+                            card_text = " ".join([
+                                card.get("title", ""),
+                                card.get("company", ""),
+                                card.get("location", ""),
+                                card.get("salary_text", ""),
+                            ]).lower()
+                            if used_keywords and not any(
+                                kw.lower() in card_text for kw in used_keywords
                             ):
                                 continue
 
@@ -373,7 +433,13 @@ class IndeedScraper(BaseScraper):
 
         thread = threading.Thread(target=run_in_thread)
         thread.start()
+        # Hard deadline: the worker thread can't be cancelled, so stop waiting
+        # eventually instead of hanging the whole scrape on one platform.
+        deadline = time.time() + 600
         while thread.is_alive():
+            if time.time() > deadline:
+                print("Indeed: exceeded 600s budget, returning partial results")
+                break
             await asyncio.sleep(0.5)
 
         return leads_result

@@ -532,7 +532,7 @@ export default function LeadDetail({ lead, onClose, onUpdate }) {
           </div>
           <div className="flex justify-between items-center border-t-[2px] border-black pt-2">
             <span className="uppercase tracking-wider text-[10px] text-gray-400">Timeline</span>
-            <span className="text-gray-900 font-black">{lead.timestamp ? new Date(lead.timestamp).toLocaleString() : 'Recently'}</span>
+            <span className="text-gray-900 font-black">{lead.timestamp ? new Date(lead.timestamp).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Recently'}</span>
           </div>
           <div className="flex justify-between items-center border-t-[2px] border-black pt-2">
             <span className="uppercase tracking-wider text-[10px] text-gray-400">Direct Access</span>

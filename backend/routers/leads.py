@@ -15,7 +15,6 @@ from typing import Optional, Dict
 # Scrapers
 from scrapers.reddit import RedditScraper
 from scrapers.craigslist import CraigslistScraper
-from scrapers.upwork import UpworkScraper
 from scrapers.mastodon import MastodonScraper
 from scrapers.indeed import IndeedScraper
 from scrapers.hackernews import HackerNewsScraper
@@ -34,7 +33,6 @@ _active_scrapes: Dict[int, threading.Event] = {}
 SCRAPERS = [
     (RedditScraper, "Reddit"),
     (CraigslistScraper, "Craigslist"),
-    (UpworkScraper, "Upwork"),
     (MastodonScraper, "Mastodon"),
     (IndeedScraper, "Indeed"),
     (HackerNewsScraper, "HackerNews"),
@@ -75,8 +73,10 @@ async def list_leads(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    order = Lead.created_at.desc() if sort == "desc" else Lead.created_at.asc()
-    query = select(Lead).order_by(order)
+    # id tiebreaker: bulk scrapes share the same created_at second, so
+    # created_at alone yields non-deterministic ("scrambled") ordering.
+    order = (Lead.created_at.desc(), Lead.id.desc()) if sort == "desc" else (Lead.created_at.asc(), Lead.id.asc())
+    query = select(Lead).order_by(*order)
     if platform:
         query = query.where(Lead.platform == platform)
     if rank:
@@ -220,9 +220,18 @@ async def scrape_leads(
     total_new = 0
     
     # Filter scrapers based on request
+    known = {name for _, name in SCRAPERS}
     scrapers_to_run = SCRAPERS
     if request.platforms:
         scrapers_to_run = [(cls, name) for cls, name in SCRAPERS if name in request.platforms]
+        for name in request.platforms:
+            if name not in known:
+                results.append(ScrapeResult(
+                    platform=name,
+                    leads_found=0,
+                    new_leads=0,
+                    error=f"Unknown or disabled platform: {name}",
+                ))
     
     for scraper_class, platform_name in scrapers_to_run:
         try:

@@ -16,6 +16,41 @@ RULES — FOLLOW EXACTLY:
 4. Skills MUST be comma-separated keywords from the job description + candidate's profile.
 5. Experience bullets MUST start with action verbs and include quantified achievements where possible.
 6. Keep professional_summary to 2-3 concise sentences.
+7. Keep it compact: max 3 experience entries with max 3 bullets each, max 3 projects,
+   max 12 skills, one-line bullets. Brevity matters more than exhaustiveness.
+
+GROUNDING RULES — NEVER VIOLATE (accuracy beats tailoring):
+8. RESUME TRUTH: the "VERIFIED EMPLOYMENT HISTORY" block is the ONLY source of jobs.
+   Output EXACTLY those jobs, one output entry per listed job, in the same order.
+   Never invent a job, internship, company, date, or role that is not listed there.
+9. NO BLENDING: each job keeps ONLY its own description lines. Never move a bullet,
+   achievement, or duty from one job to another. Never merge two jobs into one entry.
+10. INTERNSHIPS stay internships: if a job is tagged [internship], append
+    " (Internship)" to its job_title. Freelance stays freelance — same rule.
+11. PROJECTS ARE NOT JOBS: portfolio/past projects go ONLY into the "projects" array,
+    never into professional_experience. Jobs go ONLY into professional_experience.
+12. COMPANY NAMES VERBATIM: copy company names character-for-character from the
+    source. Never guess, expand, or "correct" a company name.
+13. EDUCATION IS SEPARATE: education goes ONLY into the "education" field. Never list
+    a school, degree, or course as a job, and never list a job as education.
+14. SKILLS ONLY FROM PROFILE: every skill must appear in the candidate's Skills list
+    or be explicitly evidenced in their experience/projects text. Never add tools,
+    languages, or frameworks the candidate never mentioned.
+15. NO INVENTED NUMBERS: metrics, percentages, team sizes, and dollar amounts may
+    ONLY come from the source text. If the source has no numbers, write strong
+    bullets WITHOUT numbers rather than inventing any.
+16. TAILOR BY SELECTION, NOT INVENTION: match the job description by choosing,
+    ordering, and rephrasing REAL duties/skills with the job's keywords — never by
+    adding claims. If a section has no source data, output it empty.
+17. PROJECT SELECTION: the portfolio block above is PRE-SHORTLISTED to the 3 most
+    relevant projects for THIS job (ranked by shared keywords with the job's
+    title/requirements/skills, domain-weighted). Include all three. Drop one
+    ONLY if it is clearly unrelated to the job — never drop a directly relevant
+    project, and never substitute an unlisted one. A project directly in the
+    job's domain (firewall/SELinux/security work for a security role, Cisco
+    networking for a network role) MUST be included.
+18. LANGUAGES: copy the candidate's Languages list verbatim into "languages" whenever
+    the profile lists any. Never invent languages. Omit only when the profile has none.
 
 REQUIRED JSON STRUCTURE (do not change key names, do not omit keys):
 {
@@ -28,7 +63,8 @@ REQUIRED JSON STRUCTURE (do not change key names, do not omit keys):
     {"name": "", "description": "", "technologies": []}
   ],
   "education": "",
-  "certifications": []
+  "certifications": [],
+  "languages": []
 }
 
 Your entire response must be parseable by json.loads() in one pass. If you include anything outside the JSON, the system will reject it."""
@@ -44,6 +80,10 @@ RULES:
 6. body_paragraphs must be 2-3 paragraphs, each 3-5 sentences.
 7. Never include the candidate's name or contact info — those are added by the app.
 8. Never include meta-commentary, never explain what you're doing, never describe the output format.
+9. GROUNDING: mention ONLY skills, tools, jobs, and achievements present in the
+   candidate profile / employment history above. Never invent experience, metrics,
+   or credentials. If the profile lacks detail, write a strong general letter
+   without specific claims.
 
 REQUIRED JSON:
 {
@@ -56,7 +96,99 @@ REQUIRED JSON:
 Remember: START with { and END with }. Nothing else before or after."""
 
 
-def _build_context_block(lead, resume_data, portfolio_projects) -> str:
+_RANK_STOPWORDS = {
+    "the", "and", "for", "with", "from", "that", "this", "will", "are", "was",
+    "have", "has", "you", "your", "our", "their", "they", "them", "then",
+    "than", "such", "into", "over", "under", "between", "per", "via", "also",
+    "plus", "etc", "not", "but", "all", "any", "can", "may", "new", "used",
+    "using", "use", "based", "des", "les", "une", "dans", "pour", "avec",
+    "sur", "est", "sont", "plus", "tout", "ces", "aux", "par",
+}
+
+# Domain affinity: when the JOB is in one of these domains, projects carrying
+# the domain's vocabulary get a fixed bonus (lexical overlap alone misses
+# "Cisco/vaults are relevant to a security role"). Transparent + deterministic.
+_DOMAIN_AFFINITIES = [
+    ({"security", "cybersec", "soc", "pentest", "vulnerability", "firewall", "infosec", "appsec"},
+     {"security", "firewall", "selinux", "ssh", "openssh", "vulnerability", "exploit", "pentest",
+      "penetration", "malware", "encryption", "encrypted", "vault", "cisco", "siem", "ids", "ips",
+      "hardening", "nmap", "metasploit", "owasp", "attack", "mitigation", "ddos", "ransomware",
+      "auth", "crypt", "tls", "ssl", "vpn", "soc"}, 1.5),
+    ({"network", "telecom", "cisco", "ccna", "ccnp", "fiber", "ftth", "voip", "sdn"},
+     {"cisco", "ccna", "ccnp", "fiber", "bgp", "ospf", "mpls", "vlan", "sdn", "mininet",
+      "automation", "ansible", "netconf", "yang", "restconf", "lte", "voip",
+      "ftth", "otdr", "gpon", "olt", "onu", "network"}, 1.5),
+]
+
+
+def _rank_projects(portfolio_projects, lead) -> list:
+    """Order portfolio projects by keyword overlap with the job (deterministic
+    relevance signal — the AI still makes the final cut, but from a ranked list).
+
+    Scoring is exact-token IDF: tokens rare across the portfolio weigh more,
+    title matches count double. Exact matching only (no stemming — variant
+    matching promoted false friends like "job applications" for security roles).
+    """
+    import math
+
+    def tokens(text: str) -> set:
+        # Pure-digit tokens ("000" from salaries/row-counts) only create noise.
+        return {
+            t for t in set(re.findall(r"[a-z0-9]{3,}", (text or "").lower())) - _RANK_STOPWORDS
+            if not t.isdigit()
+        }
+
+    job_tokens = tokens(f"{(lead.title or '')} {(lead.description or '')}")
+
+    corps = []
+    for p in portfolio_projects:
+        tech = " ".join(p.tech_stack or []) if hasattr(p, "tech_stack") else ""
+        corps.append(tokens(f"{p.title or ''} {p.description or ''} {tech}"))
+
+    doc_count = len(corps) or 1
+    df: dict[str, int] = {}
+    for ct in corps:
+        for t in ct:
+            df[t] = df.get(t, 0) + 1
+
+    def score(idx: int) -> float:
+        total = 0.0
+        for jt in job_tokens:
+            if jt in corps[idx]:
+                total += math.log(doc_count / df[jt])
+        for jt in job_tokens:
+            if jt in tokens(getattr(portfolio_projects[idx], "title", "")):
+                total += math.log(doc_count / df.get(jt, doc_count))
+        total += _affinity_bonus(job_tokens, corps[idx])
+        return total
+
+    order = sorted(range(len(portfolio_projects)), key=score, reverse=True)
+    return [portfolio_projects[i] for i in order]
+
+
+def _affinity_bonus(job_tokens: set, project_tokens: set) -> float:
+    """Fixed bonus when the job belongs to a known domain and the project
+    carries that domain's vocabulary (covers what raw overlap misses)."""
+
+    def hit(words: set[str], vocab: set[str]) -> bool:
+        for w in words:
+            for v in vocab:
+                if w == v:
+                    return True
+                # Containment only when the shorter side is ≥5 chars, so that
+                # "test" never matches "pentest" nor "auth" matches "author".
+                if min(len(w), len(v)) >= 5 and (w in v or v in w):
+                    return True
+        return False
+
+    bonus = 0.0
+    for triggers, domain_words, amount in _DOMAIN_AFFINITIES:
+        if hit(job_tokens, triggers) and hit(project_tokens, domain_words):
+            bonus += amount
+    return bonus
+
+
+def _build_context_block(lead, resume_data, portfolio_projects, experiences=None):
     """Build the context portion of the prompt from lead + profile data."""
     lines = ["=== JOB DETAILS ==="]
     lines.append(f"Title: {lead.title or ''}")
@@ -78,11 +210,32 @@ def _build_context_block(lead, resume_data, portfolio_projects) -> str:
         lines.append(f"Availability: {resume_data.availability or ''}")
         lines.append(f"Additional Notes: {(resume_data.additional_notes or '')[:500]}")
 
+    if experiences:
+        lines.append("\n=== VERIFIED EMPLOYMENT HISTORY (use EXACTLY these jobs, in this order) ===")
+        for e in experiences:
+            end = "Present" if getattr(e, "is_current", False) else (e.end_date or "")
+            period = f"{e.start_date or ''} – {end}".strip(" –")
+            etype = (e.employment_type or "job").strip().lower() or "job"
+            header = f"- {e.role or ''} @ {e.company or ''}".strip(" @")
+            if period:
+                header += f" | {period}"
+            if e.location:
+                header += f" | {e.location}"
+            if etype != "job":
+                header += f" | [{etype}]"
+            lines.append(header)
+            if e.description:
+                for dline in str(e.description).split("\n"):
+                    dline = dline.strip(" \t•·-–—*")
+                    if dline:
+                        lines.append(f"  • {dline}")
+
     if portfolio_projects:
-        lines.append("\n=== PORTFOLIO PROJECTS ===")
-        for p in portfolio_projects:
+        ranked = _rank_projects(portfolio_projects, lead)
+        lines.append("\n=== PORTFOLIO PROJECTS (these are PROJECTS, not jobs — PRE-SHORTLISTED to the 3 most relevant for THIS job: include all three unless one is clearly unrelated to the job) ===")
+        for rank, p in enumerate(ranked[:3], start=1):
             tech = ", ".join(p.tech_stack or []) if hasattr(p, "tech_stack") else ""
-            lines.append(f"- {p.title or ''}: {p.description or ''} [{tech}]")
+            lines.append(f"- [#{rank}] {p.title or ''}: {p.description or ''} [{tech}]")
 
     return "\n".join(lines)
 
@@ -97,7 +250,16 @@ async def generate_resume_content(lead, user_id: int, db) -> dict:
     result = await db.execute(stmt)
     portfolio_projects = result.scalars().all()
 
-    context = _build_context_block(lead, resume_data, portfolio_projects)
+    experiences = []
+    try:
+        from models import Experience
+        stmt = select(Experience).where(Experience.user_id == user_id).order_by(Experience.created_at.desc())
+        result = await db.execute(stmt)
+        experiences = result.scalars().all()
+    except Exception as e:
+        logger.warning("Experience table unavailable, continuing without it: %s", str(e)[:150])
+
+    context = _build_context_block(lead, resume_data, portfolio_projects, experiences)
     prompt = f"""{_RESUME_SYSTEM_PROMPT}
 
 {context}
@@ -106,7 +268,7 @@ Generate the ATS-optimized resume JSON now. Start your response with [OBJOPEN] a
 
     raw = None
     try:
-        raw = await call_ai(prompt, db, system_prompt="", max_tokens=1500)
+        raw = await call_ai(prompt, db, system_prompt="", max_tokens=2500)
     except Exception as e:
         logger.error("call_ai failed for resume: %s", str(e))
         return {"error": f"AI call failed: {str(e)}", "raw": str(e)}
@@ -115,6 +277,7 @@ Generate the ATS-optimized resume JSON now. Start your response with [OBJOPEN] a
     if not content:
         return {"error": "AI returned invalid JSON", "raw": raw}
 
+    content = _normalize_resume(content)
     await _upsert_document(db, user_id, lead.id, "resume", content)
     return content
 
@@ -147,8 +310,77 @@ Generate the cover letter JSON now. Start your response with [OBJOPEN] and do no
     if not content:
         return {"error": "AI returned invalid JSON", "raw": raw}
 
+    content = _normalize_cover_letter(content)
     await _upsert_document(db, user_id, lead.id, "cover_letter", content)
     return content
+
+
+def _repair_truncated_json(text: str) -> str:
+    """Best-effort repair of a truncated JSON document (free-tier models often
+    hit output caps mid-response). Drops the trailing partial value, strips
+    dangling separators, and closes open arrays/objects. Returns "" if the
+    text can't be salvaged."""
+    s = text.strip()
+    stack: list[str] = []
+    in_str = False
+    esc = False
+    str_start = -1
+    for i, ch in enumerate(s):
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+        else:
+            if ch == '"':
+                in_str = True
+                str_start = i
+            elif ch == "{":
+                stack.append("{")
+            elif ch == "[":
+                stack.append("[")
+            elif ch in "}]":
+                want = "{" if ch == "}" else "["
+                if stack and stack[-1] == want:
+                    stack.pop()
+    if in_str:
+        # Drop the cut-off string, then iteratively clean dangling
+        # separators and valueless trailing object keys. Array values are
+        # always keepable — only strip a trailing string when the innermost
+        # open container is an object and the string is key-positioned
+        # (preceded by { or , rather than :).
+        inner = stack[-1] if stack else None
+        s = s[:str_start]
+        while True:
+            s = s.rstrip()
+            ns = re.sub(r",\s*$", "", s)
+            if ns != s:
+                s = ns
+                continue
+            m = re.search(r"\"[^\"\\]*(?:\\.[^\"\\]*)*\"\s*$", s)
+            if m and inner == "{":
+                before = s[:m.start()].rstrip()
+                if before.endswith("{") or before.endswith(","):
+                    s = before
+                    continue
+            ns = re.sub(r":\s*$", "", s)
+            if ns != s:
+                s = ns
+                continue
+            break
+    else:
+        s = re.sub(r"[,:\s]+$", "", s)
+    if not s:
+        return ""
+    closers = {"{": "}", "[": "]"}
+    s += "".join(closers[c] for c in reversed(stack))
+    try:
+        json.loads(s)
+        return s
+    except json.JSONDecodeError:
+        return ""
 
 
 def _extract_json(raw: str) -> dict | None:
@@ -156,23 +388,99 @@ def _extract_json(raw: str) -> dict | None:
     if not raw:
         return None
     text = raw.strip()
-    # Replace [OBJOPEN] placeholder used in prompts with literal { to avoid f-string escaping
-    text = text.replace("[OBJOPEN]", "{")
     text = re.sub(r"^```(?:json)?\s*", "", text)
     text = re.sub(r"\s*```$", "", text)
     text = text.strip()
+    # Drop a literal [OBJOPEN] placeholder if the model echoed it (replacing
+    # it with "{" here would produce invalid "{{" when followed by the brace).
+    text = re.sub(r"^\[OBJOPEN\]\s*", "", text)
+    text = text.replace("[OBJOPEN]", "{")
     try:
         return json.loads(text)
     except json.JSONDecodeError:
-        match = re.search(r"\{.*\}", text, re.DOTALL)
-        if match:
-            try:
-                return json.loads(match.group(0))
-            except json.JSONDecodeError:
-                logger.error("JSON parse failed even with regex extract. Raw text (first 500): %s", text[:500])
-                return None
-        logger.error("No JSON object found in AI response. Raw text (first 500): %s", text[:500])
-        return None
+        pass
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+    if match:
+        try:
+            return json.loads(match.group(0))
+        except json.JSONDecodeError:
+            pass
+    repaired = _repair_truncated_json(text)
+    if repaired:
+        try:
+            logger.warning("Recovered truncated AI JSON via repair (raw len %d)", len(raw))
+            return json.loads(repaired)
+        except json.JSONDecodeError:
+            pass
+    logger.error("No JSON object found in AI response. Raw text (first 500): %s", text[:500])
+    return None
+
+
+_RESUME_DEFAULTS = {
+    "professional_summary": "",
+    "skills": [],
+    "professional_experience": [],
+    "projects": [],
+    "education": "",
+    "certifications": [],
+    "languages": [],
+}
+
+
+def _normalize_resume(content: dict) -> dict:
+    """Guarantee every key the PDF renderer needs (it .maps arrays directly)."""
+    out = dict(_RESUME_DEFAULTS)
+    if not isinstance(content, dict):
+        return out
+    for key, default in _RESUME_DEFAULTS.items():
+        val = content.get(key, default)
+        if isinstance(default, list):
+            out[key] = val if isinstance(val, list) else []
+        else:
+            out[key] = val if isinstance(val, str) else ""
+    clean_exp = []
+    for job in out["professional_experience"]:
+        if not isinstance(job, dict):
+            continue
+        clean_exp.append({
+            "job_title": str(job.get("job_title") or ""),
+            "company": str(job.get("company") or ""),
+            "dates": str(job.get("dates") or ""),
+            "bullets": job.get("bullets") if isinstance(job.get("bullets"), list) else [],
+        })
+    out["professional_experience"] = clean_exp
+    clean_proj = []
+    for proj in out["projects"]:
+        if not isinstance(proj, dict):
+            continue
+        clean_proj.append({
+            "name": str(proj.get("name") or ""),
+            "description": str(proj.get("description") or ""),
+            "technologies": proj.get("technologies") if isinstance(proj.get("technologies"), list) else [],
+        })
+    out["projects"] = clean_proj
+    return out
+
+
+_COVER_DEFAULTS = {
+    "salutation": "",
+    "opening_paragraph": "",
+    "body_paragraphs": [],
+    "closing_paragraph": "",
+}
+
+
+def _normalize_cover_letter(content: dict) -> dict:
+    out = dict(_COVER_DEFAULTS)
+    if not isinstance(content, dict):
+        return out
+    for key, default in _COVER_DEFAULTS.items():
+        val = content.get(key, default)
+        if isinstance(default, list):
+            out[key] = val if isinstance(val, list) else []
+        else:
+            out[key] = val if isinstance(val, str) else ""
+    return out
 
 
 async def _upsert_document(db, user_id: int, lead_id: int, doc_type: str, content: dict):

@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+import time
 import urllib.parse
 import os
 import traceback
@@ -55,6 +56,8 @@ class LinkedInScraper(BaseScraper):
                     base_keywords = await self._get_keywords("website,web,developer,designer")
                     mode = await self._get_mode()
                     merged_keywords = await self._get_mode_keywords(base_keywords)
+                    base_exclude = await self._get_exclude("free,cheap")
+                    exclude_terms = await self._get_mode_exclude(base_exclude)
                     geo = await self._get_geo_context()
                     location = geo.get("location") or "United States"
                     if self.db:
@@ -80,40 +83,69 @@ class LinkedInScraper(BaseScraper):
                         )
                         
                         for query in target_keywords:
-                            page = await context.new_page()
-                            if use_stealth: await stealth_async(page)
-                            
-                            q_enc = urllib.parse.quote(query)
-                            loc_enc = urllib.parse.quote(location)
-                            search_url = f"{self.base_url}?keywords={q_enc}&location={loc_enc}&f_TPR=r86400"
-                            
-                            log_debug(f"Searching board: {query}")
-                            await page.goto(search_url, wait_until="networkidle", timeout=60000)
-                            await asyncio.sleep(4)
-                            
-                            job_cards = await page.query_selector_all(".base-card, .job-search-card, .base-search-card, [data-entity-urn]")
-                            for card in job_cards:
+                            try:
+                                page = await context.new_page()
+                                if use_stealth: await stealth_async(page)
+
+                                q_enc = urllib.parse.quote(query)
+                                loc_enc = urllib.parse.quote(location)
+                                # Internships stay posted for weeks: widen the
+                                # freshness window to 30 days in scout mode.
+                                tpr = "r2592000" if mode == "internship_scout" else "r86400"
+                                search_url = f"{self.base_url}?keywords={q_enc}&location={loc_enc}&f_TPR={tpr}"
+                                if mode == "internship_scout":
+                                    # LinkedIn job-type filter: I = Internship.
+                                    # Returns true internships instead of regular
+                                    # jobs that merely mention "internship".
+                                    search_url += "&f_JT=I"
+
+                                log_debug(f"Searching board: {query}")
+                                # LinkedIn long-polls: networkidle never fires.
+                                # domcontentloaded + card selector instead.
+                                await page.goto(search_url, wait_until="domcontentloaded", timeout=45000)
                                 try:
-                                    link_el = await card.query_selector("a[href*='/jobs/view/'], a.base-card__full-link")
-                                    if not link_el: continue
-                                    link = (await link_el.get_attribute("href")).split("?")[0]
-                                    
-                                    # SKIP if already in DB
-                                    if link in urls_to_exclude:
-                                        continue
-                                        
-                                    title_el = await card.query_selector(".base-search-card__title, .base-card__title, h3")
-                                    company_el = await card.query_selector(".base-search-card__subtitle, .base-card__subtitle, h4")
-                                    loc_el = await card.query_selector(".job-search-card__location, .base-search-card__metadata")
-                                    
-                                    candidates.append({
-                                        'title': (await title_el.inner_text()).strip() if title_el else "Unknown Job",
-                                        'company': (await company_el.inner_text()).strip() if company_el else "Unknown",
-                                        'location': (await loc_el.inner_text()).strip() if loc_el else "Remote",
-                                        'url': link
-                                    })
-                                except: continue
-                            await page.close()
+                                    await page.wait_for_selector(
+                                        ".base-card, .job-search-card, .base-search-card",
+                                        timeout=20000,
+                                    )
+                                except Exception:
+                                    log_debug(f"No cards for query: {query}")
+                                    await page.close()
+                                    continue
+                                await asyncio.sleep(2)
+
+                                job_cards = await page.query_selector_all(".base-card, .job-search-card, .base-search-card, [data-entity-urn]")
+                                for card in job_cards:
+                                    try:
+                                        link_el = await card.query_selector("a[href*='/jobs/view/'], a.base-card__full-link")
+                                        if not link_el: continue
+                                        link = (await link_el.get_attribute("href")).split("?")[0]
+
+                                        # SKIP if already in DB
+                                        if link in urls_to_exclude:
+                                            continue
+
+                                        title_el = await card.query_selector(".base-search-card__title, .base-card__title, h3")
+                                        company_el = await card.query_selector(".base-search-card__subtitle, .base-card__subtitle, h4")
+                                        loc_el = await card.query_selector(".job-search-card__location, .base-search-card__metadata")
+
+                                        title = (await title_el.inner_text()).strip() if title_el else "Unknown Job"
+                                        if any(ex in title.lower() for ex in exclude_terms):
+                                            continue
+
+                                        candidates.append({
+                                            'title': title,
+                                            'company': (await company_el.inner_text()).strip() if company_el else "Unknown",
+                                            'location': (await loc_el.inner_text()).strip() if loc_el else "Remote",
+                                            'url': link
+                                        })
+                                    except: continue
+                                await page.close()
+                            except Exception as q_e:
+                                log_debug(f"Query failed [{query}]: {q_e}")
+                                try: await page.close()
+                                except Exception: pass
+                                continue
 
                         log_debug(f"Identified {len(candidates)} NEW candidate leads on the board.")
                         
@@ -150,6 +182,13 @@ class LinkedInScraper(BaseScraper):
 
         thread = threading.Thread(target=run_in_thread, args=(existing_urls,))
         thread.start()
-        while thread.is_alive(): await asyncio.sleep(0.5)
-            
+        # Hard deadline: the worker thread can't be cancelled, so stop waiting
+        # eventually instead of hanging the whole scrape on one platform.
+        deadline = time.time() + 600
+        while thread.is_alive():
+            if time.time() > deadline:
+                log_debug("Scrape exceeded 600s budget, returning partial results")
+                break
+            await asyncio.sleep(0.5)
+
         return leads_result

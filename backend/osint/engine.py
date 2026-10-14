@@ -186,6 +186,7 @@ async def run_osint_cascade(
     company_url: str = None,
     page_text: str = None,
     skip_llm: bool = False,
+    db=None,
 ) -> OSINTResult:
     """
     Run the full OSINT cascade in parallel:
@@ -242,7 +243,7 @@ async def run_osint_cascade(
     if not skip_llm and not has_high_conf_email and page_text:
         try:
             llm_results = await asyncio.wait_for(
-                extract_with_llm(page_text, author, company or ""), timeout=10
+                extract_with_llm(page_text, author, company or "", db=db), timeout=10
             )
             for r in llm_results:
                 if r.email:

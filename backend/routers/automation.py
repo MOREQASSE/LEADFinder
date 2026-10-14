@@ -119,6 +119,7 @@ async def extract_lead_contact(
                 company=lead.author,
                 company_url=lead.url,
                 page_text=lead.description or "",
+                db=db,
             ),
             timeout=45,
         )

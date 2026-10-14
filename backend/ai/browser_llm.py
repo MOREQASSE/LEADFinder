@@ -167,7 +167,7 @@ def _create_llm(provider: str, model: str, api_key: str | None):
         return ChatOpenAI(
             model=model,
             api_key=api_key,
-            base_url="https://models.github.ai/inference",
+            base_url="https://models.inference.ai.azure.com",
             timeout=30,
             max_retries=2,
             temperature=0.0
@@ -204,6 +204,22 @@ def _create_llm(provider: str, model: str, api_key: str | None):
             max_retries=2,
             temperature=0.0
         )
+    elif provider in ("groq", "cerebras", "mistral", "cohere", "xai"):
+        base_urls = {
+            "groq": "https://api.groq.com/openai/v1",
+            "cerebras": "https://api.cerebras.ai/v1",
+            "mistral": "https://api.mistral.ai/v1",
+            "cohere": "https://api.cohere.com/compatibility/v1",
+            "xai": "https://api.x.ai/v1",
+        }
+        return ChatOpenAI(
+            model=model,
+            api_key=api_key,
+            base_url=base_urls[provider],
+            timeout=30,
+            max_retries=2,
+            temperature=0.0
+        )
     else:
         return ChatOpenAI(
             model=model,
@@ -222,11 +238,17 @@ async def get_browser_llm(db: AsyncSession):
     if not all_configs:
         raise ValueError("No AI models configured. Add one in Settings > AI Model.")
 
-    # Sort: GitHub models first (free, support structured output), then primary, then others
-    sorted_configs = sorted(all_configs, key=lambda c: (c.provider not in ('github', 'azure'), not c.is_primary))
+    # Sort: primary first, then GitHub/Azure (free, structured output), then others —
+    # mirrors ai/fallback.py so both AI paths prefer the same config.
+    sorted_configs = sorted(all_configs, key=lambda c: (not c.is_primary, c.provider not in ('github', 'azure')))
 
     loaded_models = []
     for config in sorted_configs:
+        # Pollinations anonymous tier is unsuitable for browser automation
+        # (rotating community models, no structured-output guarantees).
+        if config.provider == "pollinations":
+            logger.warning("Skipping pollinations config for browser agent (unsupported)")
+            continue
         try:
             model_client = _create_llm(config.provider, config.model, config.api_key)
             loaded_models.append(model_client)

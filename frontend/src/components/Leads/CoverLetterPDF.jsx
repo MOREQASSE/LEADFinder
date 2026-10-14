@@ -48,7 +48,7 @@ const styles = StyleSheet.create({
 })
 
 const CoverLetterPDF = ({ content, userName, userEmail, userPhone }) => {
-  const today = new Date().toLocaleDateString('en-US', {
+  const today = new Date().toLocaleDateString('en-GB', {
     year: 'numeric', month: 'long', day: 'numeric',
   })
 

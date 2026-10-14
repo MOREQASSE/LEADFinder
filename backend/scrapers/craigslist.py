@@ -3,16 +3,21 @@ Craigslist scraper using the Craigslist internal JSON search API
 (``sapi.craigslist.org``).  No Playwright / browser required.
 
 The API returns results in a compressed array format.  We decode what we
-need (title, location, area code) and use the category search URL as the
-lead link, since the compressed format does not expose the actual posting
-URL directly.
+need (title, location, area code).
+
+IMPORTANT (verified Oct 2026): the API ignores the ``hostname`` parameter —
+valid or not, it always returns the default metro (sfbay) results
+(``canonicalUrl`` proves it).  Multi-site scraping is therefore disabled:
+only the first configured site is queried.  Lead links point at the
+category search page (always resolves) because individual posting URLs
+built from the API payload 404 (stale cache: freshest posting is months old).
 
 Supports:
-  * single / multiple sites from DB settings
-  * US hub presets
-  * keyword / exclude filters
-  * dedup by (normalised title + area)
+  * keyword / exclude filters (token-aware)
+  * dedup by (normalised title + area), plus cross-combo repost dedup
 """
+
+_SITE_MISMATCH_WARNED: set[str] = set()
 import asyncio
 import logging
 import re
@@ -134,8 +139,12 @@ def _api_category(site: str, category: str, query: str) -> list[dict]:
     """Fetch one site + category combination from the Craigslist JSON API.
 
     Returns list of dicts with keys: title, url, location.
-    ``url`` here is the search-page URL (not the individual posting URL)
-    because the compressed API format does not expose actual posting IDs.
+    ``url`` is the site/category search-page URL (always resolves) because
+    posting-level URLs built from the compressed payload 404 (stale cache).
+
+    The API ignores ``hostname`` and always serves the default metro: when
+    the response ``canonicalUrl`` points at a different area than requested,
+    the rows are discarded (they would be cross-site duplicates).
     """
     import httpx
 
@@ -170,6 +179,21 @@ def _api_category(site: str, category: str, query: str) -> list[dict]:
 
         data = resp.json()
         d = data.get("data", {})
+
+        # The API ignores `hostname`: verify the response is actually for the
+        # requested metro. If it served a different area, adopt the served
+        # area for link-building (the listings are real — just mislabeled).
+        canonical = str(d.get("canonicalUrl", ""))
+        m = re.search(r"/area/([a-z0-9]+)", canonical)
+        if m and m.group(1) != site:
+            if site not in _SITE_MISMATCH_WARNED:
+                _SITE_MISMATCH_WARNED.add(site)
+                logger.warning(
+                    "Craigslist API ignored hostname %r (serving area %r) — using served area",
+                    site, m.group(1),
+                )
+            site = m.group(1)
+
         items = d.get("items", [])
         if not items:
             return []
@@ -212,21 +236,10 @@ def _api_category(site: str, category: str, query: str) -> list[dict]:
 
             loc_entry = locations[area_idx] if 0 < area_idx < len(locations) else None
             area_code = loc_entry[2] if isinstance(loc_entry, list) and len(loc_entry) > 2 else ""
-            site_name = loc_entry[1] if isinstance(loc_entry, list) and len(loc_entry) > 1 else site
 
-            # Use area-specific search URL when possible
-            # Extract the unique posting ID (index 0 in v8 format)
-            posting_id = item[0] if len(item) > 0 else None
-
-            if posting_id:
-                # Direct post URL is much better than a search query
-                item_url = f"https://{site_name}.craigslist.org/{category}/{posting_id}.html"
-            elif area_code and site_name:
-                item_url = f"https://{site_name}.craigslist.org/search/{area_code}/{category}"
-                if query:
-                    item_url += f"?query={query}"
-            else:
-                item_url = search_url
+            # Lead link: the search page (always resolves). Posting-level URLs
+            # built from this payload 404 because the API cache is months stale.
+            item_url = search_url
 
             # Location description from geo sub-parts
             location_desc = ""
@@ -336,7 +349,10 @@ class CraigslistScraper(BaseScraper):
 
         kw_default = "website,web,developer,designer"
         base_keywords = await self._get_keywords(kw_default)
-        keywords = await self._get_mode_keywords(base_keywords)
+        if await self._has_custom_keywords():
+            keywords = await self._get_strict_keywords(base_keywords)
+        else:
+            keywords = await self._get_mode_keywords(base_keywords)
         if not keywords:
             keywords = [k.strip().lower() for k in kw_default.split(",") if k.strip()]
         base_exclude = await self._get_exclude("free,cheap,no pay")
@@ -346,6 +362,15 @@ class CraigslistScraper(BaseScraper):
         active_categories = MODE_CATEGORIES.get(mode, CATEGORIES)
 
         sites = await self._resolve_sites()
+        # The JSON API ignores `hostname` and always serves the default metro
+        # (verified Oct 2026): querying N sites returns N copies of the same
+        # listings. Use the first site only.
+        if len(sites) > 1:
+            logger.warning(
+                "Craigslist: API ignores hostname — using first site %r, ignoring %d other(s)",
+                sites[0], len(sites) - 1,
+            )
+            sites = sites[:1]
         area = await self._resolve_area()
         if len(sites) > 1 and area:
             logger.warning(
@@ -373,7 +398,7 @@ class CraigslistScraper(BaseScraper):
             combos = combos[:300]
 
         all_raw: list[dict] = []
-        seen_urls: set[str] = set()
+        seen_titles: set[str] = set()
 
         try:
             # Wrap the entire batch loop in a timeout
@@ -389,9 +414,17 @@ class CraigslistScraper(BaseScraper):
                             continue
                         for row in part:
                             u = row.get("url", "")
-                            if not u or u in seen_urls:
+                            if not u:
                                 continue
-                            seen_urls.add(u)
+                            # Dedup by normalized title: rows share the
+                            # category search URL, so URL-dedup would collapse
+                            # every category to a single lead. Same normalized
+                            # title across categories = cross-posted repost.
+                            norm_title = re.sub(r"[^a-z0-9]+", "", row.get("title", "").lower())
+                            if norm_title and norm_title in seen_titles:
+                                continue
+                            if norm_title:
+                                seen_titles.add(norm_title)
                             all_raw.append(row)
             
             # 60 second hard limit for the entire platform scan

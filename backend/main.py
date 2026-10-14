@@ -10,7 +10,7 @@ if sys.platform == 'win32':
     asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
 
 from database import init_db
-from routers import auth, leads, replies, settings, dashboard, ai_config, automation, portfolio
+from routers import auth, leads, replies, settings, dashboard, ai_config, automation, portfolio, experience
 
 _scheduler_proc: subprocess.Popen | None = None
 
@@ -56,6 +56,7 @@ app.include_router(dashboard.router)
 app.include_router(ai_config.router)
 app.include_router(automation.router)
 app.include_router(portfolio.router)
+app.include_router(experience.router)
 
 @app.get("/api/health")
 async def health():

@@ -14,12 +14,15 @@ class LLMContact:
     method: str = "llm"
 
 
-async def extract_with_llm(text: str, author: str = "", company: str = "") -> list[LLMContact]:
+async def extract_with_llm(text: str, author: str = "", company: str = "", db=None) -> list[LLMContact]:
     """
     Use LLM to extract contact info from obfuscated or tricky text.
-    Only runs when all deterministic methods fail.
+    Only runs when all deterministic methods fail. Needs a db session to
+    reach the configured AI providers; returns [] without one.
     """
     if not text or len(text.strip()) < 20:
+        return []
+    if db is None:
         return []
 
     clean_text = text[:3000]
@@ -39,7 +42,7 @@ If nothing found, return: []
 No explanation. Start with [ and end with ]."""
 
     try:
-        result = await call_ai(prompt, db=None, system_prompt="You are a contact info extraction bot. Extract emails and phones. Output JSON only.", max_tokens=500)
+        result = await call_ai(prompt, db=db, system_prompt="You are a contact info extraction bot. Extract emails and phones. Output JSON only.", max_tokens=500)
         if not result:
             return []
 

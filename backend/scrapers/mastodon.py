@@ -41,7 +41,8 @@ class MastodonScraper(BaseScraper):
         if mode == "job_hunter":
             return ["hiring", "jobs", "jobsearch", "careers", "remotework", "techjobs"]
         elif mode == "internship_scout":
-            return ["internship", "internships", "intern", "entrylevel", "newgrad", "techintern"]
+            return ["internship", "internships", "intern", "entrylevel", "newgrad", "techintern",
+                    "stage", "stages", "pfe", "alternance", "offredestage", "stagepfe"]
         elif mode == "clients_excavator":
             if "cybersecurity" in preset:
                 return ["cybersecurity", "infosec", "pentesting", "securityjobs"]
@@ -70,22 +71,59 @@ class MastodonScraper(BaseScraper):
                 api_base_url="https://mastodon.social",
             )
             
-            keywords = await self._get_keywords("need,looking for,hire,website,job,internship")
-            exclude = await self._get_exclude("free,cheap")
+            base_keywords = await self._get_keywords("need,looking for,hire,website,job,internship")
+            if await self._has_custom_keywords():
+                # Hashtag timelines already carry the MODE signal (#stage,
+                # #hiring…); keywords must carry the PRESET signal: preset
+                # terms plus only the precise singles (intern/stage/…).
+                # Broad modifiers re-introduce firehose noise ("entry-level"
+                # matched camera lenses and hockey news).
+                from scrapers.base import PRECISE_SINGLES
+                seen = set()
+                keywords = []
+                for kw in list(base_keywords) + sorted(PRECISE_SINGLES):
+                    k = kw.strip().lower()
+                    if k and k not in seen:
+                        seen.add(k)
+                        keywords.append(k)
+            else:
+                keywords = await self._get_mode_keywords(base_keywords)
+            exclude = await self._get_mode_exclude(
+                await self._get_exclude("free,cheap"))
             hashtags = await self._get_hashtags()
-            
+
+            def _content_hash(text: str) -> str:
+                # Boosts/reposts share text under distinct URLs — dedupe those too.
+                norm = re.sub(r"https?://\S+|#\w+|@\w+", "", text.lower())
+                norm = re.sub(r"\s+", " ", norm).strip()
+                return norm[:140]
+
+            seen_urls: set[str] = set()
+            seen_texts: set[str] = set()
             for tag in hashtags:
                 try:
                     results = mastodon.timeline_hashtag(tag, limit=20)
                     for post in results:
                         content = post.get("content", "").lower()
-                        
-                        # Check if matches any keyword
-                        matches_keyword = any(kw in content for kw in keywords)
+
+                        # Token-aware: phrases as substrings, single words as
+                        # tokens (so "stage" never matches "staging").
+                        from scrapers.base import _term_in
+                        matches_keyword = any(_term_in(content, kw) for kw in keywords)
                         # Check if should be excluded
-                        matches_exclude = any(ex in content for ex in exclude)
-                        
+                        matches_exclude = any(_term_in(content, ex) for ex in exclude)
+
                         if matches_keyword and not matches_exclude:
+                            url = post.get("url", "")
+                            if url and url in seen_urls:
+                                continue
+                            thash = _content_hash(post.get("content", ""))
+                            if thash and thash in seen_texts:
+                                continue
+                            if url:
+                                seen_urls.add(url)
+                            if thash:
+                                seen_texts.add(thash)
                             content = post.get("content", "")
                             clean_content = strip_html(content)
                             leads.append(ScrapedLead(

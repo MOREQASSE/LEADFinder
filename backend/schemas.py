@@ -141,6 +141,7 @@ class ResumeDataOut(BaseModel):
     availability: Optional[str] = None
     additional_notes: Optional[str] = None
     resume_file_path: Optional[str] = None
+    created_at: Optional[datetime] = None
     class Config:
         from_attributes = True
 
@@ -195,6 +196,39 @@ class PortfolioProjectUpdate(BaseModel):
     tech_stack: Optional[List[str]] = None
     year: Optional[int] = None
     client_name: Optional[str] = None
+
+class ExperienceOut(BaseModel):
+    id: int
+    company: str
+    role: str
+    location: Optional[str] = None
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+    is_current: bool = False
+    employment_type: str = "job"
+    description: Optional[str] = None
+    class Config:
+        from_attributes = True
+
+class ExperienceCreate(BaseModel):
+    company: str = ""
+    role: str = ""
+    location: Optional[str] = None
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+    is_current: bool = False
+    employment_type: str = "job"
+    description: Optional[str] = None
+
+class ExperienceUpdate(BaseModel):
+    company: Optional[str] = None
+    role: Optional[str] = None
+    location: Optional[str] = None
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+    is_current: Optional[bool] = None
+    employment_type: Optional[str] = None
+    description: Optional[str] = None
 
 class NotificationOut(BaseModel):
     id: int

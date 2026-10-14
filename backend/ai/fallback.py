@@ -8,6 +8,18 @@ from models import AIConfig
 logger = logging.getLogger("ai.fallback")
 
 
+# OpenAI-compatible chat-completions endpoints for free-tier providers.
+# Verified Oct 2026 (docs + live probes where possible).
+_OPENAI_COMPAT_URLS = {
+    "groq": "https://api.groq.com/openai/v1/chat/completions",
+    "cerebras": "https://api.cerebras.ai/v1/chat/completions",
+    "mistral": "https://api.mistral.ai/v1/chat/completions",
+    "cohere": "https://api.cohere.com/compatibility/v1/chat/completions",
+    "xai": "https://api.x.ai/v1/chat/completions",
+    "pollinations": "https://text.pollinations.ai/openai",
+}
+
+
 def _is_token_error(e: Exception) -> bool:
     msg = str(e).lower()
     return any(kw in msg for kw in ("413", "tokens_limit", "too large", "token limit", "content_length", "429", "rate limit"))
@@ -23,7 +35,8 @@ def _is_retryable(e: Exception) -> bool:
 
 
 async def query_llm_api(provider: str, model: str, api_key: str, prompt: str, max_tokens: int = 500) -> str:
-    if not api_key:
+    # Pollinations anonymous tier needs no key (verified live Oct 2026).
+    if not api_key and provider != "pollinations":
         raise ValueError(f"API key missing for provider {provider}")
 
     async with httpx.AsyncClient(timeout=30) as client:
@@ -66,6 +79,16 @@ async def query_llm_api(provider: str, model: str, api_key: str, prompt: str, ma
             resp = await client.post(url, json=payload, headers=headers)
             resp.raise_for_status()
             return resp.json()["candidates"][0]["content"]["parts"][0]["text"] or ""
+
+        elif provider in _OPENAI_COMPAT_URLS:
+            url = _OPENAI_COMPAT_URLS[provider]
+            headers = {"Content-Type": "application/json"}
+            if api_key:
+                headers["Authorization"] = f"Bearer {api_key}"
+            payload = {"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": max_tokens}
+            resp = await client.post(url, json=payload, headers=headers)
+            resp.raise_for_status()
+            return resp.json()["choices"][0]["message"]["content"] or ""
 
         else:
             raise ValueError(f"Unsupported provider: {provider}")

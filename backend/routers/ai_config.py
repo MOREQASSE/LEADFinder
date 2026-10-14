@@ -2,6 +2,7 @@ import os
 import shutil
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update
 from database import get_db
@@ -36,6 +37,68 @@ async def delete_ai_config(config_id: int, db: AsyncSession = Depends(get_db), c
     await db.delete(config)
     await db.commit()
     return {"status": "deleted"}
+
+@router.post("/config/{config_id}/test")
+async def test_ai_config(config_id: int, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Probe a single configured model with a tiny prompt (no fallback chain)."""
+    import time
+    from ai.fallback import query_llm_api
+    result = await db.execute(select(AIConfig).where(AIConfig.id == config_id))
+    config = result.scalar_one_or_none()
+    if not config:
+        raise HTTPException(status_code=404, detail="Config not found")
+    t0 = time.time()
+    try:
+        reply = await query_llm_api(
+            config.provider, config.model, config.api_key,
+            "Reply with exactly: OK", max_tokens=20,
+        )
+        return {
+            "ok": True,
+            "model": f"{config.provider}/{config.model}",
+            "latency_ms": int((time.time() - t0) * 1000),
+            "reply": (reply or "")[:200],
+        }
+    except Exception as e:
+        raise HTTPException(
+            status_code=502,
+            detail=f"{config.provider}/{config.model} failed: {str(e)[:300]}",
+        )
+
+
+class BeautifyRequest(BaseModel):
+    description: str
+
+
+@router.post("/beautify")
+async def beautify_lead_text(data: BeautifyRequest, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Structure a raw lead description into pipe-separated key=value pairs.
+
+    Runs server-side through the configured provider chain, so every provider
+    in Settings works here (no per-provider frontend matrix, no CORS issues,
+    keys never leave the server).
+    """
+    from utils.ai_caller import call_ai
+    if not (data.description or "").strip():
+        raise HTTPException(status_code=400, detail="Empty description")
+    prompt = (
+        "Output ONLY a pipe-separated list of key=value pairs using these exact keys:\n"
+        "- Title\n- Company\n- Skills\n- Contact\n- Budget\n- Requirements\n- Benefits\n- Location\n\n"
+        "Rules:\n"
+        "- Start directly with the first key=value, no sentences before\n"
+        "- Use | to separate pairs, e.g. Title=Senior Dev | Skills=Python,React\n"
+        "- Never include any text before or after the list\n"
+        '- If information is missing, use "Not specified"\n\n'
+        "Description:\n"
+        f'"{data.description[:4000]}"'
+    )
+    try:
+        text = await call_ai(prompt, db, max_tokens=800)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"AI Beautification failed: {str(e)[:300]}")
+    if not text or text.strip().startswith("I would be happy"):
+        raise HTTPException(status_code=502, detail="AI Beautification failed: all configured models are unreachable. Check Settings > AI Model.")
+    return {"text": text}
 
 @router.post("/config/{config_id}/primary")
 async def set_primary_ai_config(config_id: int, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):

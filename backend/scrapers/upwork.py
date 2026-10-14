@@ -1,3 +1,8 @@
+"""DEPRECATED (Oct 2026): Upwork discontinued its public job RSS feed
+(HTTP 403 bot-wall on /ab/feed/jobs/rss). This scraper always returns [].
+Delisted from routers/leads.py SCRAPERS and the scheduler. Kept for reference:
+viable replacements are the authenticated Upwork API or a Playwright search.
+"""
 from datetime import datetime
 import feedparser
 from scrapers.base import BaseScraper, ScrapedLead

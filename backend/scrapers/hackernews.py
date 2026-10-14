@@ -9,7 +9,11 @@ class HackerNewsScraper(BaseScraper):
 
     async def scrape(self) -> list[ScrapedLead]:
         leads = []
-        keywords = await self._get_keywords("looking for,need a,hire,website,web dev,freelance,job,internship")
+        base_keywords = await self._get_keywords("looking for,need a,hire,website,web dev,freelance,job,internship")
+        if await self._has_custom_keywords():
+            keywords = await self._get_strict_keywords(base_keywords)
+        else:
+            keywords = await self._get_mode_keywords(base_keywords)
         exclude = await self._get_exclude("free,cheap,no pay")
         mode = await self._get_mode()
         

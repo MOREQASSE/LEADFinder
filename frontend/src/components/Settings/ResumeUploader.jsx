@@ -1,6 +1,7 @@
 import React from 'react'
 import api from '../../services/api'
 import toast from 'react-hot-toast'
+import ExperienceManager from './ExperienceManager'
 
 function Section({ title, children }) {
   return (
@@ -274,6 +275,38 @@ export default function ResumeUploader() {
         )}
       </div>
 
+      {/* Current resume in use */}
+      {resume && (
+        <div className="bg-[#f5f0eb] border-[3px] border-black px-5 py-3 shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] flex items-center gap-3 flex-wrap">
+          <div className="w-9 h-9 bg-orange-500 border-[2px] border-black flex items-center justify-center shrink-0">
+            <svg className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-[10px] font-black text-gray-500 uppercase tracking-widest">Current resume in use</p>
+            <p className="text-sm font-black text-gray-900 truncate">
+              {lastFileName
+                || (resume.resume_file_path || '').split(/[\\/]/).pop()
+                || 'Pasted text'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            {resume.name && (
+              <span className="bg-white text-gray-700 border-[2px] border-black px-2 py-0.5 text-[10px] font-black">{resume.name}</span>
+            )}
+            {Array.isArray(resume.skills) && resume.skills.length > 0 && (
+              <span className="bg-white text-gray-700 border-[2px] border-black px-2 py-0.5 text-[10px] font-black">{resume.skills.length} skills</span>
+            )}
+            {resume.created_at && !isNaN(new Date(resume.created_at)) && (
+              <span className="text-[10px] font-bold text-gray-400">
+                Parsed {new Date(resume.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Divider */}
       <div className="flex items-center gap-3">
         <div className="flex-1 h-[3px] bg-black" />
@@ -336,6 +369,10 @@ export default function ResumeUploader() {
                 { key: 'other', placeholder: 'Other URL' },
               ]}
             />
+          </Section>
+
+          <Section title="Experience">
+            <ExperienceManager />
           </Section>
 
           <Section title="Skills &amp; Expertise">

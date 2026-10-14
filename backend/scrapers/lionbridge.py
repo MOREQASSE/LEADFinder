@@ -1,6 +1,5 @@
 import asyncio
 import random
-import re
 import sys
 import threading
 from datetime import datetime
@@ -98,48 +97,27 @@ class LionbridgeScraper(BaseScraper):
                                 await browser.close()
                                 return []
 
-                            search_box = page.get_by_role("textbox").or_(
-                                page.locator("input[placeholder*='Search']")
-                            )
+                            # Keyword search: the box is a combobox WITHOUT a
+                            # placeholder (role=textbox never matches it).
+                            search_ok = False
                             try:
-                                await search_box.wait_for(timeout=5_000)
-                                await search_box.click()
+                                box = page.get_by_role("combobox").first
+                                if await box.count() == 0:
+                                    box = page.locator("input[type='text']").first
+                                await box.wait_for(timeout=5_000)
+                                await box.click()
                                 await _random_delay(0.5, 1)
-                                await search_box.fill(search_keyword)
-                                await _random_delay(1.5, 3)
+                                await box.fill(search_keyword)
+                                await page.keyboard.press("Enter")
+                                await _random_delay(2, 3)
+                                search_ok = True
                             except Exception:
-                                print("Lionbridge: search box not found, scraping all")
+                                print("Lionbridge: search box not found, filtering client-side")
 
-                            if remote:
-                                try:
-                                    loc_btn = page.get_by_role("button", name="Location")
-                                    await loc_btn.wait_for(timeout=5_000)
-                                    await loc_btn.click()
-                                    await _random_delay(0.5, 1)
-
-                                    more_btn = page.get_by_text(re.compile(r"^\+(\d+ )?More$"))
-                                    try:
-                                        await more_btn.wait_for(timeout=3_000)
-                                        await more_btn.click()
-                                        await _random_delay(0.5, 1)
-                                    except Exception:
-                                        pass
-
-                                    remote_cb = page.locator("ui-modal").get_by_role("checkbox", name="Remote")
-                                    await remote_cb.wait_for(timeout=3_000)
-                                    await remote_cb.check()
-                                    await _random_delay(0.5, 1)
-
-                                    close_btn = page.locator("ui-modal").get_by_role("button").filter(has_text=re.compile(r"^$"))
-                                    try:
-                                        await close_btn.first.click()
-                                    except Exception:
-                                        pass
-                                    await _random_delay(1.5, 3)
-                                except Exception as e:
-                                    print(f"Lionbridge: remote filter error: {e}")
-
-                            await _random_delay(1, 2)
+                            # NOTE: no UI remote filter — Darwinbox exposes it
+                            # inconsistently. Filter by location text instead.
+                            # NOTE: no detail-page visits — detail pages render
+                            # as a JS shell headless; tiles carry everything.
 
                             job_tiles = await page.query_selector_all(
                                 ".job-tile, ui-job-tile"
@@ -149,7 +127,7 @@ class LionbridgeScraper(BaseScraper):
                                 await browser.close()
                                 return []
 
-                            job_links = []
+                            seen_urls: set[str] = set()
                             for tile in job_tiles:
                                 try:
                                     link_el = await tile.query_selector("a[href*='jobDetails']")
@@ -160,127 +138,65 @@ class LionbridgeScraper(BaseScraper):
 
                                     href = await link_el.get_attribute("href") or ""
                                     job_url = urljoin(_ALL_JOBS_URL, href)
+                                    if job_url in seen_urls:
+                                        continue
+                                    seen_urls.add(job_url)
 
-                                    title_el = await tile.query_selector(
-                                        ".job-title, h3, h4, [class*='title'], span"
-                                    )
+                                    title_el = await tile.query_selector(".job-title, h3, h4")
                                     title = (
                                         (await title_el.inner_text()).strip()
                                         if title_el else ""
                                     )
+                                    if not title:
+                                        continue
 
-                                    loc_el = await tile.query_selector(
-                                        ".job-location, [class*='location'], .location"
-                                    )
-                                    location = (
-                                        (await loc_el.inner_text()).strip()
-                                        if loc_el else ""
-                                    )
-
-                                    dept_el = await tile.query_selector(
-                                        ".job-department, [class*='department'], .department"
-                                    )
-                                    department = (
-                                        (await dept_el.inner_text()).strip()
-                                        if dept_el else ""
-                                    )
-
-                                    if title and job_url:
-                                        job_links.append({
-                                            "title": title,
-                                            "url": job_url,
-                                            "location": location,
-                                            "department": department,
-                                        })
-                                except Exception:
-                                    continue
-
-                            print(f"Lionbridge: found {len(job_links)} jobs")
-
-                            for job in job_links[:10]:
-                                try:
-                                    await page.goto(
-                                        job["url"],
-                                        wait_until="domcontentloaded",
-                                        timeout=25_000,
-                                    )
-                                    await _random_delay(2, 4)
-
-                                    description_parts = []
-
-                                    desc_sections = await page.query_selector_all(
-                                        ".job-description p, "
-                                        ".job-description li, "
-                                        "[class*='description'] p, "
-                                        "[class*='description'] li, "
-                                        "ui-job-detail p, "
-                                        "ui-job-detail li, "
-                                        "p, li"
-                                    )
-
-                                    for el in desc_sections:
+                                    # Location / experience / mode live in
+                                    # .sub-section spans (no department on tiles).
+                                    meta_lines: list[str] = []
+                                    for span in await tile.query_selector_all(".sub-section span"):
                                         try:
-                                            text = (await el.inner_text()).strip()
-                                            if text and len(text) > 10:
-                                                description_parts.append(text)
+                                            t = (await span.inner_text()).strip()
+                                            if t:
+                                                meta_lines.append(t)
                                         except Exception:
                                             continue
+                                    location = meta_lines[0] if meta_lines else ""
 
-                                    heading_els = await page.query_selector_all(
-                                        "h1, h2, h3, h4, strong, b, [class*='heading'], [class*='title']"
-                                    )
-                                    headings = []
-                                    for el in heading_els:
-                                        try:
-                                            text = (await el.inner_text()).strip()
-                                            if text and len(text) > 3:
-                                                headings.append(text)
-                                        except Exception:
-                                            continue
+                                    if remote and "remote" not in location.lower():
+                                        continue
 
-                                    full_description = ""
-                                    if headings:
-                                        full_description += " | ".join(headings[:5]) + "\n\n"
-                                    if description_parts:
-                                        full_description += "\n".join(description_parts)
+                                    # Description = tile text minus the
+                                    # structured lines (title/meta/CTA).
+                                    tile_text = (await tile.inner_text()) or ""
+                                    drop = {title, *meta_lines, "View and Apply", "View & Apply"}
+                                    desc_parts = [
+                                        ln.strip() for ln in tile_text.split("\n")
+                                        if ln.strip() and ln.strip() not in drop
+                                    ]
+                                    description = "\n".join(desc_parts)[:1500]
+                                    if location:
+                                        description = f"Location: {location}\n\n{description}"
 
-                                    if not full_description:
-                                        body_text = await page.inner_text("body")
-                                        full_description = body_text[:2500] if body_text else ""
-
-                                    title_el = await page.query_selector(
-                                        "h1, h2, [class*='job-title'], [class*='position'], .title"
-                                    )
-                                    detail_title = (
-                                        (await title_el.inner_text()).strip()
-                                        if title_el else job["title"]
-                                    )
-
-                                    loc_detail_el = await page.query_selector(
-                                        "[class*='location'], .location, [class*='place']"
-                                    )
-                                    detail_location = (
-                                        (await loc_detail_el.inner_text()).strip()
-                                        if loc_detail_el else job["location"]
-                                    )
-
-                                    combined_location = detail_location or job["location"] or ""
-                                    if combined_location:
-                                        full_description = f"Location: {combined_location}\n\n{full_description}"
+                                    # Client-side keyword gate (the list search
+                                    # may or may not have applied).
+                                    hay = f"{title} {location} {description}".lower()
+                                    if not any(kw in hay for kw in keywords):
+                                        continue
 
                                     leads.append(
                                         ScrapedLead(
-                                            title=detail_title,
+                                            title=title,
                                             platform="Lionbridge",
-                                            url=job["url"],
+                                            url=job_url,
                                             timestamp=datetime.utcnow(),
-                                            author=job.get("department", "Lionbridge"),
-                                            description=full_description.strip(),
+                                            author="Lionbridge",
+                                            description=description.strip(),
                                         )
                                     )
-                                except Exception as e:
-                                    print(f"Lionbridge: detail error for {job['url']}: {e}")
+                                except Exception:
                                     continue
+
+                            print(f"Lionbridge: kept {len(leads)} leads (search_applied={search_ok})")
 
                         except Exception as e:
                             print(f"Lionbridge: scrape error: {e}")
@@ -297,7 +213,14 @@ class LionbridgeScraper(BaseScraper):
 
         thread = threading.Thread(target=run_in_thread)
         thread.start()
+        # Hard deadline: the worker thread can't be cancelled, so stop waiting
+        # eventually instead of hanging the whole scrape on one platform.
+        import time as _time
+        deadline = _time.time() + 600
         while thread.is_alive():
+            if _time.time() > deadline:
+                print("Lionbridge: exceeded 600s budget, returning partial results")
+                break
             await asyncio.sleep(0.5)
 
         return leads_result

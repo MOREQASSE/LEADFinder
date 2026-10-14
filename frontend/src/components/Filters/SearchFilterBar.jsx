@@ -1,16 +1,16 @@
 import React from 'react'
 
 export default function SearchFilterBar({ filters, onFilterChange }) {
-  const [sortDir, setSortDir] = React.useState(filters.sort || 'desc')
+  // Derived from props (not local state) so the button can never desync
+  // from the actually-applied sort order.
+  const sortDir = filters.sort || 'desc'
 
   const update = (key, value) => {
     onFilterChange({ ...filters, [key]: value || undefined })
   }
 
   const toggleSort = () => {
-    const next = sortDir === 'desc' ? 'asc' : 'desc'
-    setSortDir(next)
-    update('sort', next)
+    update('sort', sortDir === 'desc' ? 'asc' : 'desc')
   }
 
   return (
@@ -59,8 +59,8 @@ export default function SearchFilterBar({ filters, onFilterChange }) {
         </label>
       )}
       <button onClick={toggleSort}
-        title={sortDir === 'desc' ? 'Oldest first' : 'Newest first'}
-        className="border-[3px] border-black w-10 h-10 flex items-center justify-center shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[-1px] hover:translate-y-[-1px] transition-all bg-white"
+        title={sortDir === 'desc' ? 'Newest first' : 'Oldest first'}
+        className="border-[3px] border-black h-10 flex items-center gap-2 px-3 shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[-1px] hover:translate-y-[-1px] transition-all bg-white"
       >
         {sortDir === 'desc' ? (
           <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
@@ -71,6 +71,9 @@ export default function SearchFilterBar({ filters, onFilterChange }) {
             <path strokeLinecap="round" strokeLinejoin="round" d="M5 10l7-7m0 0l7 7m-7-7v18" />
           </svg>
         )}
+        <span className="text-[10px] font-black uppercase tracking-wider text-gray-600">
+          {sortDir === 'desc' ? 'Newest first' : 'Oldest first'}
+        </span>
       </button>
     </div>
   )

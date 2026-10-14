@@ -23,6 +23,9 @@ MAX_SUBREDDITS = 20
 
 _SIDEBAR_CACHE: dict[str, set[str]] = {}
 
+# Shared token-aware matcher (phrases = substrings, single words = tokens).
+from scrapers.base import _term_in
+
 class RedditScraper(BaseScraper):
     def __init__(self, db=None):
         super().__init__(db)
@@ -40,16 +43,26 @@ class RedditScraper(BaseScraper):
             "landing page","web app","saas",
         ]
         preset_keywords = await self._get_keywords("website,web developer,web designer,hire,need,looking for")
-        # Merge, dedupe, preserve order
-        seen = set()
-        keywords = []
-        for kw in preset_keywords + REDDIT_DEFAULTS:
-            k = kw.strip().lower()
-            if k and k not in seen:
-                seen.add(k)
-                keywords.append(k)
+        # Respect the active preset + mode: when the user has real keywords
+        # configured, use them with ONLY intent-phrase mode modifiers
+        # (multi-word like "looking for"). Broad single-word modifiers
+        # ("hiring", "remote", "salary") and the generic fallback list
+        # otherwise drown preset terms in noise
+        # (measured: 1% preset-keyword match with dilution, Oct 2026).
+        if await self._has_custom_keywords():
+            keywords = await self._get_strict_keywords(preset_keywords)
+        else:
+            # Merge, dedupe, preserve order
+            seen = set()
+            keywords = []
+            for kw in preset_keywords + REDDIT_DEFAULTS:
+                k = kw.strip().lower()
+                if k and k not in seen:
+                    seen.add(k)
+                    keywords.append(k)
 
-        exclude = await self._get_exclude("free,cheap")
+        base_exclude = await self._get_exclude("free,cheap")
+        exclude = await self._get_mode_exclude(base_exclude)
         preset = "websites"
         custom_subreddits = None
 
@@ -197,9 +210,9 @@ class RedditScraper(BaseScraper):
                     content = self._get_entry_content(entry)
                     combined = (title + " " + content).lower()
 
-                    if not any(kw in combined for kw in keywords):
+                    if not any(_term_in(combined, kw) for kw in keywords):
                         continue
-                    if any(ex in combined for ex in exclude):
+                    if any(_term_in(combined, ex) for ex in exclude):
                         continue
 
                     author = ""

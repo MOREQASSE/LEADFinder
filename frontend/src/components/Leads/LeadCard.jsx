@@ -86,7 +86,7 @@ export default function LeadCard({ lead, onClick, onDelete, selected, onSelect, 
           </div>
           <div className="text-xs font-bold text-gray-400">
             {lead.author && <span>@{lead.author} · </span>}
-            {lead.timestamp && <span>{new Date(lead.timestamp).toLocaleDateString()}</span>}
+            {lead.timestamp && <span>{new Date(lead.timestamp).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span>}
           </div>
         </div>
       </div>

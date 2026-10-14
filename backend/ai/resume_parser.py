@@ -124,22 +124,39 @@ def _is_section_line(line: str) -> bool:
     return bool(_STOP_RE.match(line))
 
 
-def _extract_section(text: str, labels, max_lines: int = 8) -> str:
-    for raw in _iter_sections(text, labels, max_lines):
+_HEADING_RE = None
+
+
+def _is_heading_line(line: str) -> bool:
+    """Strict version: the line is ONLY a section heading (label with no
+    value). Field lines like "Location: Marrakech" are NOT headings, so
+    multi-line section capture doesn't stop on them."""
+    global _HEADING_RE
+    if _HEADING_RE is None:
+        _HEADING_RE = re.compile(
+            r"(?i)^\s*(?:" + "|".join(re.escape(s) for s in _STOP_LABELS) + r")\s*[:=\-–—]?\s*$"
+        )
+    return bool(_HEADING_RE.match(line))
+
+
+def _extract_section(text: str, labels, max_lines: int = 8, stop_on_valued: bool = True) -> str:
+    """Capture a section's lines. With stop_on_valued=False, capture only stops
+    at bare headings — valued field lines ("Location: X") don't stop it."""
+    for raw in _iter_sections(text, labels, max_lines, stop_on_valued):
         return raw
     pattern = "|".join(re.escape(label) for label in labels)
     m = re.search(rf"(?i)(?<![a-z0-9:؛،])(?:{pattern})\s*[:=\-–—]\s*([^\n]+)", text)
     return m.group(1) if m else ""
 
 
-def _iter_sections(text: str, labels, max_lines: int = 8):
+def _iter_sections(text: str, labels, max_lines: int = 8, stop_on_valued: bool = True):
     pattern = "|".join(re.escape(label) for label in labels)
     for m in re.finditer(rf"(?im)^\s*(?:{pattern})\s*[:=\-–—]?\s*(.*)$", text):
         parts = [m.group(1)]
         for line in text[m.end():].split("\n"):
             if not line.strip():
                 continue
-            if _is_section_line(line):
+            if _is_section_line(line) if stop_on_valued else _is_heading_line(line):
                 break
             parts.append(line.strip())
             if len(parts) >= max_lines:
@@ -1348,6 +1365,393 @@ def extract_portfolio_projects(text: str) -> list:
         if len(projects) >= 10:
             break
     return projects
+
+
+# ---------------------------------------------------------------------------
+# professional experiences (jobs / internships / freelance)
+# ---------------------------------------------------------------------------
+
+_EXP_LABELS = [
+    "work experience", "professional experience", "employment history",
+    "career history", "work history", "experiences", "experience",
+    "internships", "internship",
+    "expérience professionnelle", "parcours professionnel",
+    "expérience", "stages", "stage",
+    "الخبرة العملية", "الخبرة المهنية", "المسار المهني",
+    "الخبرات", "الخبرة", "التدريب", "تدريب",
+]
+
+_EXP_MONTHS = (
+    r"jan(?:uary|\.)?|feb(?:ruary|\.)?|mar(?:ch|\.)?|apr(?:il|\.)?|may|"
+    r"jun(?:e|\.)?|jul(?:y|\.)?|aug(?:ust|\.)?|sep(?:t(?:ember)?|\.)?|"
+    r"oct(?:ober|\.)?|nov(?:ember|\.)?|dec(?:ember|\.)?|"
+    r"janv(?:ier|\.)?|fév(?:rier|\.)?|fev(?:rier|\.)?|mars|avr(?:il|\.)?|mai|"
+    r"juin|juil(?:let|\.)?|août|aout|sept(?:embre|\.)?|oct(?:obre|\.)?|"
+    r"nov(?:embre|\.)?|déc(?:embre|\.)?|dec(?:embre|\.)?|"
+    r"يناير|فبراير|مارس|أبريل|ابريل|ماي|مايو|يونيو|يوليوز|يوليو|"
+    r"غشت|أغسطس|اغسطس|شتنبر|سبتمبر|أكتوبر|اكتوبر|نونبر|نوفمبر|دجنبر|ديسمبر"
+)
+_EXP_DATE = rf"(?:(?:{_EXP_MONTHS})\s+)?(?:19|20)\d{{2}}"
+_EXP_PRESENT = (
+    r"present|current(?:ly)?|now|ongoing|till\s+date|to\s+date|"
+    r"présent|actuel(?:lement)?|en\s+cours|à\s+ce\s+jour|aujourd'hui|"
+    r"الحالي(?:ة)?|حتى\s+الآن|الآن|مستمر(?:ة)?|حاليًا|حاليا"
+)
+_EXP_RANGE_RE = re.compile(
+    rf"(?i)\b({_EXP_DATE})\s*(?:[-–—]|→|>|\bto\b|\bà\b|\bau\b|إلى|حتى)\s*({_EXP_DATE}|{_EXP_PRESENT})\b"
+)
+_EXP_DATE_ONLY_RE = re.compile(rf"(?i)^[\s(]*({_EXP_DATE}|{_EXP_PRESENT})[\s).,;]*$")
+
+_EXP_COMPANY_LABEL_RE = re.compile(
+    r"(?i)\b(?:company|employer|entreprise|société|societe|organisation|organization|"
+    r"employeur|الشركة|جهة العمل|المؤسسة)\s*[:：]\s*(.+)"
+)
+_EXP_ROLE_LABEL_RE = re.compile(
+    r"(?i)\b(?:role|title|position|job title|poste|intitulé|intitule|fonction|titre|"
+    r"المنصب|المسمى الوظيفي|الوظيفة|الدور)\s*[:：]\s*(.+)"
+)
+_EXP_LOCATION_LABEL_RE = re.compile(
+    r"(?i)\b(?:location|lieu|ville|address|adresse|الموقع|المدينة|العنوان)\s*[:：]\s*(.+)"
+)
+_EXP_STAGE_PREFIX_RE = re.compile(
+    r"(?i)^\s*stage\s+(?:pfe|de fin d'études|de fin d'etudes|fin d'études|académique|academique)?\s*[-–—:,|]?\s*"
+)
+_EXP_AT_RE = re.compile(
+    r"(?i)^(.+?)\s+(?:@|at|chez|auprès de|auprès d'|لدى|عند|في شركة|في)\s+(.+)$"
+)
+_EXP_AS_RE = re.compile(r"(?i)\b(?:as|en tant que|comme|كـ|ك)\s+(.+)$")
+
+_EXP_REMOTE_RE = re.compile(
+    r"(?i)\bremote\b|à distance|télétravail|teletravail|عن بعد|عن بُعد|من المنزل"
+)
+_EXP_INTERNSHIP_RE = re.compile(
+    r"(?i)\bintern(?:ship)?s?\b|stagiaire|stage\b|تدريب|متدرب|تداريب"
+)
+_EXP_FREELANCE_RE = re.compile(
+    r"(?i)\bfreelance\b|freelancer|independent|indépendant|مستقل|عمل حر|لحسابي الخاص"
+)
+
+_COMPANY_HINTS = (
+    "inc", "corp", "llc", "ltd", "gmbh", "sarl", "sasu", "sas", "snc",
+    "société", "societe", "entreprise", "labs", "technologies", "technology",
+    "tech", "solutions", "systems", "digital", "media", "studio", "agency",
+    "agence", "group", "groupe", "company", "holdings", "partners", "services",
+    "شركة", "مؤسسة", "مجموعة",
+)
+_ROLE_HINTS = (
+    "developer", "développeur", "developpeur", "engineer", "ingénieur", "ingenieur",
+    "manager", "director", "directeur", "designer", "analyst", "analyste",
+    "consultant", "intern", "stagiaire", "technician", "technicien", "specialist",
+    "spécialiste", "specialiste", "assistant", "officer", "lead", "senior",
+    "junior", "chief", "head", "architect", "administrator", "administrateur",
+    "representative", "agent", "coordinator", "coordinateur", "coordinatrice",
+    "supervisor", "superviseur", "accountant", "comptable", "marketer",
+    "مطور", "مهندس", "مدير", "مصمم", "محلل", "متدرب", "تقني", "مشرف",
+    "منسق", "مستشار", "محاسب", "استشاري", "موظف", "عامل",
+)
+
+
+def _exp_has_range(line: str) -> bool:
+    return bool(_EXP_RANGE_RE.search(line))
+
+
+def _exp_is_bullet(line: str) -> bool:
+    s = line.strip()
+    if not s:
+        return False
+    if s[0] in "•·∙◦▪▸►-–—*":
+        return True
+    return bool(re.match(r"\d{1,2}[.)]\s+\S", s))
+
+
+def _exp_token_present(haystack: str, token: str) -> bool:
+    return re.search(r"(?<!\w)" + re.escape(token) + r"(?!\w)", haystack) is not None
+
+
+def _split_exp_entries(raw: str) -> list[str]:
+    """Split an experience section into per-job entry texts.
+
+    Rules: bullets and date-only lines always continue the current entry;
+    a dated line starts a new entry unless the current block is a pure
+    dateless header (no dates, no bullets yet); a dateless header line
+    following bullets starts a new entry (dense resumes without blanks).
+    """
+    entries: list[str] = []
+    current: list[str] = []
+
+    def _flush():
+        if current:
+            entries.append("\n".join(current))
+            current.clear()
+
+    def _block_has_dates() -> bool:
+        return any(_exp_has_range(l) or _EXP_DATE_ONLY_RE.match(l.strip()) for l in current)
+
+    def _block_has_bullets() -> bool:
+        return any(_exp_is_bullet(l) for l in current)
+
+    for line in raw.split("\n"):
+        s = line.strip()
+        if not s:
+            _flush()
+            continue
+        if _is_heading_line(s):
+            _flush()
+            continue
+        if _exp_is_bullet(s):
+            current.append(s)
+            continue
+        if _EXP_DATE_ONLY_RE.match(s):
+            current.append(s)
+            continue
+        if _exp_has_range(s):
+            if current and (_block_has_dates() or _block_has_bullets()):
+                _flush()
+            current.append(s)
+            continue
+        # dateless, non-bullet line
+        if current and _exp_is_bullet(current[-1]):
+            _flush()
+        current.append(s)
+    _flush()
+    return entries
+
+
+def _exp_location(segment: str) -> str:
+    low = segment.lower()
+    if _EXP_REMOTE_RE.search(segment):
+        return "Remote"
+    for city, display in _CITY_MAP.items():
+        if re.search(rf"(?<![a-z0-9]){re.escape(city)}(?![a-z0-9])", low):
+            return display
+    for country, keywords in _COUNTRY_KEYWORDS.items():
+        for kw in keywords:
+            if re.search(rf"(?<![a-z0-9]){re.escape(kw)}(?![a-z0-9])", low):
+                return country
+    return ""
+
+
+def _exp_clean_company(right: str) -> str:
+    """Trim location segments and field-prefix junk from a company string:
+    "Huawei Technologies, Casablanca" -> "Huawei Technologies"."""
+    parts = [p.strip() for p in re.split(r"[,|،؛]", right) if p.strip()]
+    if len(parts) <= 1:
+        return right.strip()
+    nonloc = [p for p in parts if not _exp_location(p)]
+    pool = nonloc or parts
+    hinted = [p for p in pool if any(_exp_token_present(p.lower(), t) for t in _COMPANY_HINTS)]
+    if hinted:
+        return ", ".join(hinted)
+    return pool[0]
+
+
+def _exp_split_role_company(header: str) -> tuple[str, str]:
+    """Return (role, company) from a job header line."""
+    h = header.strip()
+    m = _EXP_COMPANY_LABEL_RE.search(h)
+    company_labeled = m.group(1).strip() if m else ""
+    m = _EXP_ROLE_LABEL_RE.search(h)
+    role_labeled = m.group(1).strip() if m else ""
+    if role_labeled or company_labeled:
+        return role_labeled, company_labeled
+
+    m = _EXP_AT_RE.match(h)
+    if m:
+        left, right = m.group(1).strip(), m.group(2).strip()
+        sm = re.search(r"(?i)\s(@|at|chez|auprès de|auprès d'|لدى|في شركة|في|عند)\s", h)
+        sep_used = sm.group(1).lower() if sm else ""
+        # Bare "في"/"عند" (in/at) is too generic alone ("عملت في مجال…"):
+        # only split on it when the right side looks like an employer.
+        use_at_split = not (
+            sep_used in ("في", "عند")
+            and not any(_exp_token_present(right.lower(), t) for t in _COMPANY_HINTS)
+            and len(right.split()) > 3
+        )
+        if use_at_split:
+            # "Worked as X at Y" -> role is the "as" part
+            am = _EXP_AS_RE.search(left)
+            if am:
+                return am.group(1).strip(), _exp_clean_company(right)
+            return left, _exp_clean_company(right)
+
+    m = _EXP_AS_RE.search(h)
+    if m and not re.search(r"(?i)\b(at|chez|@)\b", h):
+        return m.group(1).strip(" ."), ""
+
+    for sep in ("|", "•", "·", "–", "—"):
+        if sep in h:
+            parts = [p.strip() for p in h.split(sep) if p.strip()]
+            if len(parts) >= 2:
+                return _exp_pick_role_company(parts[0], " ".join(parts[1:]))
+    if " - " in h:
+        parts = [p.strip() for p in h.split(" - ") if p.strip()]
+        if len(parts) >= 2:
+            return _exp_pick_role_company(parts[0], " - ".join(parts[1:]))
+    if "," in h:
+        parts = [p.strip() for p in h.split(",") if p.strip()]
+        if len(parts) >= 2:
+            return _exp_pick_role_company(parts[0], ", ".join(parts[1:]))
+    return h, ""
+
+
+def _exp_pick_role_company(first: str, rest: str) -> tuple[str, str]:
+    low_first, low_rest = first.lower(), rest.lower()
+    first_is_co = any(_exp_token_present(low_first, t) for t in _COMPANY_HINTS)
+    rest_is_co = any(_exp_token_present(low_rest, t) for t in _COMPANY_HINTS)
+    first_is_role = any(_exp_token_present(low_first, t) for t in _ROLE_HINTS)
+    rest_is_role = any(_exp_token_present(low_rest, t) for t in _ROLE_HINTS)
+    if first_is_co and not rest_is_co:
+        return rest, first
+    if rest_is_co and not first_is_co:
+        return first, rest
+    if first_is_role and not rest_is_role:
+        return first, rest
+    if rest_is_role and not first_is_role:
+        return rest, first
+    # Tie-break: roles are usually the more descriptive (longer) part.
+    if len(rest) > len(first):
+        return rest, first
+    return first, rest
+
+
+def _parse_exp_entry(entry: str) -> dict | None:
+    lines = [l.strip() for l in entry.split("\n") if l.strip()]
+    if not lines:
+        return None
+
+    start_date, end_date, is_current = "", "", False
+    m = _EXP_RANGE_RE.search(entry)
+    if m:
+        start_date = _clean_value(m.group(1), max_len=30)
+        end_raw = m.group(2).strip()
+        if re.fullmatch(rf"(?i){_EXP_PRESENT}", end_raw):
+            is_current = True
+        else:
+            end_date = _clean_value(end_raw, max_len=30)
+    else:
+        for line in lines:
+            dm = _EXP_DATE_ONLY_RE.match(line)
+            if dm:
+                start_date = _clean_value(dm.group(1), max_len=30)
+                break
+
+    header_lines = [
+        l for l in lines
+        if not _exp_is_bullet(l) and not _EXP_DATE_ONLY_RE.match(l)
+    ][:2]
+    if not header_lines:
+        header_lines = lines[:1]
+
+    # Labeled fields first (per line — never on joined text, where a greedy
+    # "Role: ..." would swallow the "Company: ..." that follows it).
+    role_labeled, company_labeled, location_labeled = "", "", ""
+    unlabeled_header = []
+    for hl in header_lines:
+        m = _EXP_ROLE_LABEL_RE.search(hl)
+        if m:
+            role_labeled = (role_labeled + " " + m.group(1)).strip()
+            continue
+        m = _EXP_COMPANY_LABEL_RE.search(hl)
+        if m:
+            company_labeled = (company_labeled + " " + m.group(1)).strip()
+            continue
+        m = _EXP_LOCATION_LABEL_RE.search(hl)
+        if m:
+            location_labeled = (location_labeled + " " + m.group(1)).strip()
+            continue
+        unlabeled_header.append(hl)
+    for l in lines:
+        if l not in header_lines:
+            m = _EXP_LOCATION_LABEL_RE.search(l)
+            if m and not location_labeled:
+                location_labeled = m.group(1).strip()
+
+    header = " | ".join(unlabeled_header) if unlabeled_header else " | ".join(header_lines)
+    hm = _EXP_RANGE_RE.search(header)
+    if hm:
+        header = (header[:hm.start()] + header[hm.end():]).strip()
+    header = _EXP_STAGE_PREFIX_RE.sub("", header)
+    header = re.sub(r"\([^()]*\)", "", header)
+    header = _CUT_RE.split(header)[0].strip(" \t\r\n•·∙◦-–—|،،؛()[]{}")
+
+    location = location_labeled or _exp_location(header_lines[0] if header_lines else "")
+    if not location and len(header_lines) > 1:
+        location = _exp_location(header_lines[1])
+
+    if role_labeled or company_labeled:
+        role, company = role_labeled, company_labeled
+    else:
+        role, company = _exp_split_role_company(header)
+    role = _clean_value(role, max_len=90)
+    company = _exp_clean_company(_clean_value(company, max_len=90))
+    if location:
+        # Drop a location segment accidentally captured as company.
+        if company and company.lower() == location.lower():
+            company = ""
+
+    desc_lines = []
+    for l in lines[len(header_lines):]:
+        if _EXP_DATE_ONLY_RE.match(l):
+            continue
+        if _EXP_COMPANY_LABEL_RE.search(l) or _EXP_ROLE_LABEL_RE.search(l) \
+                or _EXP_LOCATION_LABEL_RE.search(l):
+            continue
+        if _exp_has_range(l):
+            # Date-led line: keep only if it carries real content beyond dates.
+            remainder = _EXP_RANGE_RE.sub("", l).strip(" \t-–—|•·,;()[]")
+            if len(remainder) < 15:
+                continue
+        piece = re.sub(r"^[\s•·∙◦▪▸►\-–—*]+", "", l)
+        piece = re.sub(r"^\d{1,2}[.)]\s+", "", piece).strip()
+        if piece and not _is_section_line(piece):
+            desc_lines.append(piece)
+    # Also harvest labelled description lines inside the header block.
+    description = "\n".join(desc_lines)[:600]
+
+    blob = entry.lower()
+    if _EXP_INTERNSHIP_RE.search(blob):
+        employment_type = "internship"
+    elif _EXP_FREELANCE_RE.search(blob):
+        employment_type = "freelance"
+    else:
+        employment_type = "job"
+
+    if len((role + company).strip()) < 2:
+        return None
+    return {
+        "company": company,
+        "role": role,
+        "location": location,
+        "start_date": start_date,
+        "end_date": end_date,
+        "is_current": is_current,
+        "employment_type": employment_type,
+        "description": description,
+    }
+
+
+def extract_experiences(text: str) -> list:
+    """Parse an Experience section into structured job dicts:
+    company, role, location, start_date, end_date, is_current,
+    employment_type, description."""
+    if not text:
+        return []
+    raw = _extract_section(text, _EXP_LABELS, max_lines=22, stop_on_valued=False)
+    if not raw:
+        return []
+    out, seen = [], set()
+    for block in _split_exp_entries(raw):
+        parsed = _parse_exp_entry(block)
+        if not parsed:
+            continue
+        key = (parsed["company"].lower(), parsed["role"].lower(), parsed["start_date"].lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(parsed)
+        if len(out) >= 10:
+            break
+    return out
 
 _ABOUT_LABELS = [
     "summary", "objective", "professional summary", "about me", "profile",

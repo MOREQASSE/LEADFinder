@@ -6,7 +6,6 @@ import api from '../../services/api'
 const PLATFORMS = [
   { id: 'Reddit', name: 'Reddit', icon: 'fa-reddit', style: 'fab', desc: 'Find clients in webdev subreddits' },
   { id: 'Craigslist', name: 'Craigslist', icon: 'fa-list', style: 'fas', desc: 'Local web development gigs' },
-  { id: 'Upwork', name: 'Upwork', icon: 'fa-briefcase', style: 'fas', desc: 'Freelance job postings' },
   { id: 'Mastodon', name: 'Mastodon', icon: 'fa-mastodon', style: 'fab', desc: 'Decentralized social network posts' },
   { id: 'Indeed', name: 'Indeed', icon: 'fa-building', style: 'fas', desc: 'Job listings for web developers' },
   { id: 'HackerNews', name: 'Hacker News', icon: 'fa-newspaper', style: 'fas', desc: 'Tech community freelance posts' },
@@ -101,8 +100,8 @@ export default function GetLeads() {
       if (settings.search_presets_list) {
         try { setCustomPresets(JSON.parse(settings.search_presets_list)) } catch (e) {}
       }
-      const platforms = settings.search_platforms || 'Reddit,Craigslist,Upwork'
-      setSelected(platforms.split(',').map(p => p.trim()).filter(Boolean))
+      const platforms = settings.search_platforms || 'Reddit,Craigslist'
+      setSelected(platforms.split(',').map(p => p.trim()).filter(p => p && PLATFORMS.some(x => x.id === p)))
       setActiveKeywords(settings.search_keywords || '')
     }).catch(() => {
       setSelected(PLATFORMS.map(p => p.id))
@@ -135,9 +134,12 @@ export default function GetLeads() {
       abortRef.current = controller
       try {
         const res = await api.post('/leads/scrape', { platforms: [platform] }, { signal: controller.signal })
-        const result = res.data.results[0]
+        const result = res.data.results?.[0]
+        if (!result) {
+          throw new Error(`Unknown or disabled platform: ${platform}`)
+        }
         finalResults.results.push(result)
-        finalResults.total_new += result.new_leads
+        finalResults.total_new += result.new_leads || 0
         setScrapeProgress(prev => prev.map((item, idx) => idx === i ? { ...item, status: 'done', leads_found: result.leads_found, new_leads: result.new_leads } : item))
       } catch (err) {
         if (axios.isCancel(err)) {
@@ -181,7 +183,7 @@ export default function GetLeads() {
     abortRef.current = null
   }
 
-  const totalFound = results?.results?.reduce((acc, r) => acc + r.leads_found, 0) || 0
+  const totalFound = results?.results?.reduce((acc, r) => acc + (r?.leads_found || 0), 0) || 0
   const totalNew = results?.total_new || 0
   const getPresetName = () => {
     if (BUILT_IN_PRESETS[activePreset]) return BUILT_IN_PRESETS[activePreset]

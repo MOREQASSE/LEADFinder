@@ -204,6 +204,13 @@ const ResumePDF = ({ content, userName, userEmail, userPhone, userLocation, user
           ))}
         </>
       )}
+
+      {content?.languages?.length > 0 && (
+        <>
+          <Text style={styles.sectionHeader}>Languages</Text>
+          <Text style={styles.education}>{content.languages.join(', ')}</Text>
+        </>
+      )}
     </Page>
   </Document>
 )

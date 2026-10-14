@@ -6,7 +6,6 @@ from database import async_session
 from models import Lead
 from scrapers.reddit import RedditScraper
 from scrapers.craigslist import CraigslistScraper
-from scrapers.upwork import UpworkScraper
 from scrapers.mastodon import MastodonScraper
 from scrapers.indeed import IndeedScraper
 from scrapers.hackernews import HackerNewsScraper
@@ -53,7 +52,6 @@ async def run_scraper(scraper_class, interval_minutes: int):
 def start_scheduler():
     scheduler.add_job(run_scraper, IntervalTrigger(minutes=2), args=[RedditScraper, 2])
     scheduler.add_job(run_scraper, IntervalTrigger(minutes=30), args=[CraigslistScraper, 30])
-    scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[UpworkScraper, 60])
     scheduler.add_job(run_scraper, IntervalTrigger(minutes=5), args=[MastodonScraper, 5])
     scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[IndeedScraper, 60])
     scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[HackerNewsScraper, 60])
