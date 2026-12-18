@@ -14,6 +14,8 @@ PROMPT_KEYS = {
     "Indeed": "prompt_indeed_apply",
     "HackerNews": "prompt_hackernews_reply",
     "Lionbridge": "prompt_lionbridge_apply",
+    "Joblia": "prompt_joblia_apply",
+    "Stagiaires": "prompt_stagiaires_apply",
 }
 
 PLATFORM_OPENERS = {
@@ -25,6 +27,8 @@ PLATFORM_OPENERS = {
     "Indeed": "Apply for this job posting. Be professional.",
     "HackerNews": "Reply to this Hacker News post. Be technical and knowledgeable.",
     "Lionbridge": "Apply for this Lionbridge job posting. Be professional and highlight relevant experience.",
+    "Joblia": "Apply for this Joblia job posting (Morocco). Be professional and highlight relevant experience.",
+    "Stagiaires": "Apply for this Stagiaires.ma internship posting (Morocco). Be professional and highlight relevant experience.",
 }
 
 SEED_PROMPTS = {
@@ -36,6 +40,8 @@ SEED_PROMPTS = {
     "prompt_indeed_apply": "Apply for this job posting. Be professional.",
     "prompt_hackernews_reply": "Reply to this Hacker News post. Be technical and knowledgeable.",
     "prompt_lionbridge_apply": "Apply for this Lionbridge job posting. Be professional and highlight relevant experience.",
+    "prompt_joblia_apply": "Apply for this Joblia job posting (Morocco). Be professional and highlight relevant experience.",
+    "prompt_stagiaires_apply": "Apply for this Stagiaires.ma internship posting (Morocco). Be professional and highlight relevant experience.",
 }
 
 

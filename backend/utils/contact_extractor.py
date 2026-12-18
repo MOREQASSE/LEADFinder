@@ -182,6 +182,29 @@ async def extract_hackernews_contact(author: str) -> tuple[str | None, str | Non
         pass
     return None, None, None
 
+async def extract_jobboard_contact(url: str) -> tuple[str | None, str | None, str | None]:
+    """Generic public-page contact scan for job boards (Joblia/Stagiaires):
+    emails/phones published in the posting itself."""
+    if not url:
+        return None, None, None
+    try:
+        async with httpx.AsyncClient(
+            timeout=15, follow_redirects=True,
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"},
+        ) as client:
+            resp = await client.get(url)
+            if resp.status_code == 200:
+                text = BeautifulSoup(resp.text, "html.parser").get_text()[:8000]
+                emails = EMAIL_RE.findall(text)
+                phones = PHONE_RE.findall(text)
+                email = emails[0] if emails else None
+                phone = phones[0] if phones else None
+                if email or phone:
+                    return email, phone, "job_posting_page"
+    except Exception:
+        pass
+    return None, None, None
+
 async def extract_contact(platform: str, author: str, url: str, extra: dict = None) -> tuple[str | None, str | None, str | None]:
     platform = platform.lower()
     if platform == "reddit":
@@ -193,4 +216,6 @@ async def extract_contact(platform: str, author: str, url: str, extra: dict = No
         return await extract_craigslist_contact(url)
     elif platform == "hackernews":
         return await extract_hackernews_contact(author)
+    elif platform in ("joblia", "stagiaires"):
+        return await extract_jobboard_contact(url)
     return None, None, None

@@ -11,6 +11,8 @@ from scrapers.indeed import IndeedScraper
 from scrapers.hackernews import HackerNewsScraper
 from scrapers.google_alerts import GoogleAlertsScraper
 from scrapers.lionbridge import LionbridgeScraper
+from scrapers.joblia import JobliaScraper
+from scrapers.stagiaires import StagiairesScraper
 from notifications import notify_new_lead
 from utils.ranking import calculate_rank
 from utils.currency import convert_to_mad
@@ -57,4 +59,6 @@ def start_scheduler():
     scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[HackerNewsScraper, 60])
     scheduler.add_job(run_scraper, IntervalTrigger(minutes=360), args=[GoogleAlertsScraper, 360])
     scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[LionbridgeScraper, 60])
+    scheduler.add_job(run_scraper, IntervalTrigger(minutes=30), args=[JobliaScraper, 30])
+    scheduler.add_job(run_scraper, IntervalTrigger(minutes=30), args=[StagiairesScraper, 30])
     scheduler.start()

@@ -28,7 +28,7 @@ const BUILT_IN_PRESETS = {
     mode: 'job_hunter',
     keywords: {
       search_terms: 'network engineer,telecom engineer,network administrator,CCNA,CCNP,network security,VoIP,telecommunications,networking jobs,cisco engineer',
-      platforms: 'Indeed,HackerNews,Reddit',
+      platforms: 'Indeed,HackerNews,Reddit,Joblia,Stagiaires',
       exclude_terms: 'intern,internship,student,junior,entry level'
     }
   },
@@ -39,7 +39,7 @@ const BUILT_IN_PRESETS = {
     mode: 'internship_scout',
     keywords: {
       search_terms: 'network engineer internship,telecom internship,network admin intern,CCNA intern,telecommunications internship,networking intern,stage telecom,offre de stage telecom,stage PFE reseau,stagiaire telecom,stage PFA',
-      platforms: 'Indeed,Upwork,Reddit',
+      platforms: 'Indeed,Reddit,Joblia,Stagiaires',
       exclude_terms: 'senior,lead,manager,principal,5+ years,10 years'
     }
   },
@@ -50,7 +50,7 @@ const BUILT_IN_PRESETS = {
     mode: 'job_hunter',
     keywords: {
       search_terms: 'cybersecurity engineer,security engineer,penetration tester,ethical hacker,security analyst,infosec engineer,CISO,security architect,blue team,red team,SIEM,soc analyst',
-      platforms: 'Indeed,HackerNews,Reddit',
+      platforms: 'Indeed,HackerNews,Reddit,Joblia,Stagiaires',
       exclude_terms: 'intern,internship,student,junior,entry level'
     }
   },
@@ -61,7 +61,7 @@ const BUILT_IN_PRESETS = {
     mode: 'internship_scout',
     keywords: {
       search_terms: 'cybersecurity internship,security engineer intern,penetration testing intern,security analyst intern,ethical hacker intern,infosec internship,stage cybersecurite,offre de stage securite,stage PFE securite,stagiaire securite',
-      platforms: 'Indeed,Upwork,Reddit',
+      platforms: 'Indeed,Reddit,Joblia,Stagiaires',
       exclude_terms: 'senior,lead,manager,principal,5+ years,CISSP required'
     }
   },
@@ -82,7 +82,7 @@ const BUILT_IN_PRESETS = {
     description: 'Cast a massive net for any tech-related needs',
     keywords: {
       search_terms: 'need help,hire,looking for,developer,designer,programmer,coder,website,app,tech,support',
-      platforms: 'Reddit,Craigslist,Indeed,HackerNews',
+      platforms: 'Reddit,Craigslist,Indeed,HackerNews,Joblia',
       exclude_terms: 'free,scam,spam'
     }
   }
@@ -198,7 +198,7 @@ export default function SearchPresets() {
     saveAll(updates)
   }
 
-  const allPlatforms = ['Reddit', 'Craigslist', 'Mastodon', 'Indeed', 'HackerNews', 'Google Alerts', 'LinkedIn', 'Lionbridge']
+  const allPlatforms = ['Reddit', 'Craigslist', 'Mastodon', 'Indeed', 'HackerNews', 'Google Alerts', 'LinkedIn', 'Lionbridge', 'Joblia', 'Stagiaires']
 
   const togglePlatform = (platform) => {
     const current = customPlatforms.split(',').filter(p => p.trim())

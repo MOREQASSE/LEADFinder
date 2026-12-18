@@ -12,6 +12,8 @@ const PLATFORMS = [
   { id: 'Google Alerts', name: 'Google Alerts', icon: 'fa-bell', style: 'fas', desc: 'Email alerts for web dev keywords' },
   { id: 'LinkedIn', name: 'LinkedIn', icon: 'fa-linkedin', style: 'fab', desc: 'Find high-value professional job postings' },
   { id: 'Lionbridge', name: 'Lionbridge', icon: 'fa-crown', style: 'fas', desc: 'Lionbridge freelance & remote job postings' },
+  { id: 'Joblia', name: 'Joblia', icon: 'fa-briefcase', style: 'fas', desc: 'Moroccan jobs & internships (joblia.ma)' },
+  { id: 'Stagiaires', name: 'Stagiaires', icon: 'fa-graduation-cap', style: 'fas', desc: 'Moroccan internships & first jobs (stagiaires.ma)' },
 ]
 
 const MODE_CONFIG = {

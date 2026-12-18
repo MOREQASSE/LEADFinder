@@ -22,6 +22,8 @@ from scrapers.google_alerts import GoogleAlertsScraper
 from scrapers.google_maps import GoogleMapsScraper, _active_browsers
 from scrapers.linkedin import LinkedInScraper
 from scrapers.lionbridge import LionbridgeScraper
+from scrapers.joblia import JobliaScraper
+from scrapers.stagiaires import StagiairesScraper
 from utils.ranking import calculate_rank
 from utils.currency import convert_to_mad
 from notifications import notify_new_lead
@@ -39,6 +41,8 @@ SCRAPERS = [
     (GoogleAlertsScraper, "Google Alerts"),
     (LinkedInScraper, "LinkedIn"),
     (LionbridgeScraper, "Lionbridge"),
+    (JobliaScraper, "Joblia"),
+    (StagiairesScraper, "Stagiaires"),
 ]
 
 class ScrapeRequest(BaseModel):

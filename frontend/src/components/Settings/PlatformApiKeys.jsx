@@ -321,7 +321,7 @@ export default function PlatformApiKeys() {
           <div>
             <h4 className="text-sm font-black text-gray-800 uppercase tracking-wider mb-1">Public Platforms (No Key Required)</h4>
             <p className="text-xs font-bold text-gray-500 leading-relaxed">
-              <span className="text-gray-800">HackerNews</span> and <span className="text-gray-800">Lionbridge</span> are searched using public HTTP protocols.
+              <span className="text-gray-800">HackerNews</span>, <span className="text-gray-800">Lionbridge</span>, <span className="text-gray-800">Joblia</span> and <span className="text-gray-800">Stagiaires</span> are searched using public HTTP protocols.
               No API keys needed. Our bots use browser emulation to safely scan these platforms.
             </p>
           </div>
