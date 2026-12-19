@@ -68,7 +68,7 @@ const RECOMMENDED_MODELS = {
     { value: 'grok-4.7', label: 'Grok 4.7 (500K)' },
   ],
   pollinations: [
-    { value: 'openai', label: 'GPT-OSS 20B (128K)' },
+    { value: 'gpt-oss', label: 'GPT-OSS 20B (128K)' },
   ],
 }
 

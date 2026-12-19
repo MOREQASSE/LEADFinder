@@ -1,7 +1,9 @@
+import asyncio
 import json
 import os
 import re
 import shutil
+import urllib.parse
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from pydantic import BaseModel
@@ -132,7 +134,7 @@ _KEYWORD_GENERIC_BAD = {
 }
 _KEYWORD_MIN_INCLUDE = 50
 _KEYWORD_MIN_EXCLUDE = 8
-_POLL_MODEL = "openai"  # Pollinations keyless model id used across the app
+_POLL_MODEL = "gpt-oss"  # Pollinations keyless alias whose POST route validates (Dec 2026)
 
 
 def _kw_fold(s: str) -> str:
@@ -190,18 +192,117 @@ def _kw_extract_json(text: str):
     return None
 
 
-async def _kw_call_model(prompt: str, db: AsyncSession) -> str:
+def _kw_retry_after_seconds(exc: Exception) -> int:
+    try:
+        body = exc.response.text or ""
+    except Exception:
+        return 0
+    # POST: "Retry after 13s" · GET: "Please wait 29 seconds"
+    m = re.search(r"(?:[Rr]etry after|[Pp]lease wait|[Ww]ait) (\d+)\s*(?:s|seconds)", body)
+    return int(m.group(1)) if m else 0
+
+
+def _kw_error_detail(e: Exception) -> str:
+    body = ""
+    try:
+        body = e.response.text or ""
+    except Exception:
+        pass
+    if "Invalid model or alias" in body:
+        return (
+            "All AI providers failed, and the keyless Pollinations fallback is currently "
+            "unavailable (upstream error). Add or check a provider in Settings > AI Model "
+            "(free options are listed there), then try again."
+        )
+    return f"AI call failed: {str(e)[:200]}"
+
+
+def _kw_wait_from_text(text: str) -> int:
+    m = re.search(r"(?:[Rr]etry after|[Pp]lease wait|[Ww]ait) (\d+)\s*(?:s|seconds)", text or "")
+    return int(m.group(1)) if m else 0
+
+
+def _kw_build_prompt_compact(goal: str, data: KeywordGenerateRequest, need: int, has_existing: bool = False) -> str:
+    """Short prompt variant for Pollinations' GET endpoint, which 404s on
+    quoted URLs over ~2048 chars. Same rules, compressed."""
+    extra = " Prefer less obvious variants." if has_existing else ""
+    return (
+        f"JSON only. Goal:{goal} Field:{data.field.strip()} Form:{data.form.strip() or 'any'} "
+        f"Place:{data.place.strip() or 'Morocco FR+EN'} Extra:{data.extra.strip() or 'none'}. "
+        f"Output: {{\"name\":\"short no emoji\",\"include\":[...],\"exclude\":[...]}}. "
+        f"include: {need}+ phrases, 1-4 words, same intent. FR+EN, synonyms, abbreviations+expanded, "
+        f"word-order variants, singular/plural, recruiter phrasing. No accent dupes. No commas in terms. "
+        f"No generic singles (job,hire,work).{extra} exclude: 12+ opposite terms, no overlap."
+    )
+
+
+async def _kw_pollinations(prompt: str, compact_prompt: str = "") -> str:
+    """Pollinations keyless, hardened against its Dec 2026 behaviors:
+    POST /openai currently 400s for every model alias (broken server-side
+    route to gpt-6-luna:classic — verified live); when it recovers, POST is
+    tried first. Anonymous free tier rate-limits (402, 1 reply/45s per
+    network) on both transports — parse 'Retry after Ns', wait, retry once.
+    GET text endpoint works but 404s past ~2048 quoted chars, hence the
+    compact prompt for that leg."""
+    from ai.fallback import query_llm_api
+    last_exc = None
+    for attempt in range(2):
+        try:
+            return await query_llm_api("pollinations", _POLL_MODEL, "", prompt, max_tokens=2500)
+        except Exception as e:
+            last_exc = e
+            if attempt == 0:
+                wait = _kw_retry_after_seconds(e)
+                if wait:
+                    await asyncio.sleep(min(wait + 2, 65))
+                    continue
+                # 400 (broken model route) is deterministic for the same
+                # payload — retrying POST unchanged cannot help; go to GET.
+                break
+            break
+
+    get_prompt = compact_prompt or prompt
+    quoted = urllib.parse.quote(get_prompt, safe="")
+    if len(quoted) <= 2000:
+        import httpx
+        url = f"https://text.pollinations.ai/{quoted}?model={_POLL_MODEL}"
+        for attempt in range(3):
+            try:
+                async with httpx.AsyncClient(timeout=120, follow_redirects=True) as client:
+                    resp = await client.get(url)
+            except Exception as e:
+                last_exc = e
+                if attempt < 2:
+                    await asyncio.sleep(2)
+                    continue
+                break
+            if resp.status_code == 200 and resp.text.strip():
+                return resp.text
+            if attempt < 2 and resp.status_code == 402:
+                wait = _kw_wait_from_text(resp.text or "")
+                await asyncio.sleep(min(wait + 2, 65) if wait else 10)
+                continue
+            if attempt < 2 and resp.status_code == 400:
+                await asyncio.sleep(2)
+                continue
+            break
+    if last_exc is not None:
+        raise last_exc
+    raise RuntimeError("Pollinations keyless call failed")
+
+
+async def _kw_call_model(prompt: str, db: AsyncSession, compact_prompt: str = "") -> str:
     """User's configured provider chain first (primary model wins via
     query_with_fallback). No config yet, or every config failed (canned
     fallback text), -> Pollinations keyless, no API key needed."""
-    from ai.fallback import query_with_fallback, query_llm_api
+    from ai.fallback import query_with_fallback
     result = await db.execute(select(AIConfig))
     has_config = bool(result.scalars().all())
     text = ""
     if has_config:
         text = await query_with_fallback(prompt, db, max_tokens=2500)
     if not text or text.strip().startswith("I would be happy"):
-        text = await query_llm_api("pollinations", _POLL_MODEL, "", prompt, max_tokens=2500)
+        text = await _kw_pollinations(prompt, compact_prompt)
     return text or ""
 
 
@@ -273,10 +374,11 @@ async def generate_keywords(data: KeywordGenerateRequest, db: AsyncSession = Dep
     for attempt in range(3):
         need = max(60 - len(include), 20) if include else 60
         prompt = _kw_build_prompt(goal, data, include, exclude, need)
+        compact_prompt = _kw_build_prompt_compact(goal, data, need, has_existing=bool(include))
         try:
-            text = await _kw_call_model(prompt, db)
+            text = await _kw_call_model(prompt, db, compact_prompt)
         except Exception as e:
-            raise HTTPException(status_code=502, detail=f"AI call failed: {str(e)[:200]}")
+            raise HTTPException(status_code=502, detail=_kw_error_detail(e))
         obj = _kw_extract_json(text)
         if obj is None:
             if attempt == 0 and not include:

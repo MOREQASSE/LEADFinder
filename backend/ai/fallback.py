@@ -85,7 +85,13 @@ async def query_llm_api(provider: str, model: str, api_key: str, prompt: str, ma
             headers = {"Content-Type": "application/json"}
             if api_key:
                 headers["Authorization"] = f"Bearer {api_key}"
-            payload = {"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": max_tokens}
+            effective_model = model
+            if provider == "pollinations" and model in ("openai", "openai-fast", "gpt-oss-20b", "ovh-reasoning"):
+                # Verified Dec 2026: those aliases now resolve to a broken
+                # "gpt-6-luna:classic" route (HTTP 400); "gpt-oss" is the
+                # alias whose POST route still validates.
+                effective_model = "gpt-oss"
+            payload = {"model": effective_model, "messages": [{"role": "user", "content": prompt}], "max_tokens": max_tokens}
             resp = await client.post(url, json=payload, headers=headers)
             resp.raise_for_status()
             return resp.json()["choices"][0]["message"]["content"] or ""
