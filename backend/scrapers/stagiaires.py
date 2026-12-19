@@ -27,7 +27,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from scrapers.base import BaseScraper, ScrapedLead, _term_in, fold_text, passes_domain_gate, domain_token_counts, _norm_token, PRECISE_SINGLES
+from scrapers.base import BaseScraper, ScrapedLead, _term_in, fold_text, passes_domain_gate, domain_token_counts, core_domain_tokens, _title_token_set, _token_hit, _norm_token, PRECISE_SINGLES
 from scrapers.jobposting import (
     parse_jobposting, html_to_text, ld_company, ld_location,
     ld_employment_type, ld_salary, parse_mad_salary, looks_like_challenge,
@@ -160,13 +160,18 @@ class StagiairesScraper(BaseScraper):
                     if not _slug_prefilter(slug_text, gate_terms, is_custom):
                         continue
                     entries.append((loc, lastmod))
-            # Strongest domain-token slugs first (telecom/reseau/...), then newest:
-            # relevant offers are sparse in a 9k board, newest-first alone wastes
-            # the detail budget on RH/marketing postings.
-            entries.sort(
-                key=lambda e: (domain_token_counts(_slug_words(e[0]), "", gate_terms)[0], e[1]),
-                reverse=True,
-            )
+            # Core-domain slugs first (reseau/telecom/...), then strongest
+            # domain-token count, then newest: relevant offers are sparse in a
+            # 9k board, and peripheral tokens alone (ingenierie, automatisation)
+            # waste the detail budget on unrelated engineering postings.
+            _core = core_domain_tokens(gate_terms) if is_custom else set()
+
+            def _sort_key(e):
+                slug_tokens = _title_token_set(_slug_words(e[0]))
+                core_hit = 1 if (_core and any(_token_hit(t, slug_tokens) for t in _core)) else 0
+                return (core_hit, domain_token_counts(_slug_words(e[0]), "", gate_terms)[0], e[1])
+
+            entries.sort(key=_sort_key, reverse=True)
             print(f"Stagiaires: {len(entries)} sitemap candidates after slug gate")
 
             # --- Details: JSON-LD, authoritative re-verify ---

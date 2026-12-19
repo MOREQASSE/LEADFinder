@@ -44,20 +44,35 @@ GENERIC_GATE_TOKENS = {
     "internship", "internships", "pfe", "pfa", "offre", "offres", "emploi",
     "job", "jobs", "position", "trainee", "trainees", "alternance",
     "apprenti", "apprentis", "fresher", "graduate",
+    # Function words — present in nearly every FR/EN posting, proof of nothing.
+    "des", "de", "du", "la", "le", "les", "et", "en", "un", "une", "au",
+    "aux", "pour", "avec", "sur", "dans", "sans", "chez",
+    "the", "and", "for", "with", "from", "into",
+    # Generic posting vocabulary the AI likes to use as filler variants.
+    "recrutement", "recherche", "recherches", "formation", "formations",
+    "poste", "postes", "travail", "mission", "missions", "profil",
+    "profils", "candidat", "candidats", "domaine", "domaines",
+    "avance", "avancee",
+    # Place/language words are context, never domain proof. (Folded forms.)
+    "maroc", "morocco", "france", "francais", "francaise", "anglais",
+    "anglaise", "arabe", "arabic", "english", "french", "bilingue",
+    "bilingual", "langue", "langues", "language", "languages", "multi",
+    "international",
 }
 
 
 def _norm_token(tok: str) -> str:
-    t = fold_text(tok)
-    if len(t) > 3 and t.endswith("s"):
-        t = t[:-1]
-    return t
+    # No blind plural stripping: it mangles francais->francai, devops->devop,
+    # sans->san. Prefix containment in _token_hit handles plural variants
+    # (reseau~reseaux, telecom~telecommunications) without stemming damage.
+    return fold_text(tok)
 
 
 def _domain_tokens(terms) -> set:
     out = set()
     for term in terms or []:
-        for tok in fold_text(term).replace("-", " ").split():
+        folded = fold_text(term).replace("-", " ").replace("'", " ").replace("’", " ")
+        for tok in folded.split():
             n = _norm_token(tok)
             if len(n) >= 3 and n not in GENERIC_GATE_TOKENS and not n.isdigit():
                 out.add(n)
@@ -93,9 +108,17 @@ def passes_preset_gate(title: str, text: str, preset_terms, is_custom: bool) -> 
 # Domain tokens too generic to prove relevance alone (an "engineer" or
 # "cloud" in a title appears in quality/HSE/data postings everywhere).
 WEAK_GATE_TOKENS = {
-    "engineer", "engineering", "ingenieur", "administration", "cloud",
-    "infrastructure", "gestion", "management", "developpeur", "developer",
-    "data", "it", "informatique",
+    "engineer", "engineering", "engineers", "ingenieur", "ingenieurs",
+    "administration", "cloud", "infrastructure", "gestion", "management",
+    "developpeur", "developer", "data", "it", "informatique",
+    # Generic tech-adjacent words: appear across all IT postings, so they
+    # must not count as domain proof on their own.
+    "admin", "administrateur", "systeme", "systemes", "test", "center",
+    "centre", "design", "project", "projet", "program", "programme",
+    "lab", "laboratoire", "advanced",
+    # Generic engineering heads: every field has them (IA, automobile,
+    # industriel...), so they never prove the preset's domain alone.
+    "ingenierie", "automatisation", "automation", "devops", "informatiques",
 }
 
 
@@ -108,7 +131,8 @@ def _title_token_set(title: str) -> set:
     folded = fold_text(title or "")
     # "reseaux sociaux" = social networks, not a network-engineering domain hit.
     folded = re.sub(r"\breseaux?\s+sociaux\b", "socialnet", folded)
-    toks = {_norm_token(t) for t in folded.replace("-", " ").split()}
+    folded = folded.replace("-", " ").replace("'", " ").replace("’", " ")
+    toks = {_norm_token(t) for t in folded.split()}
     return {t for t in toks if len(t) >= 3}
 
 
@@ -123,6 +147,33 @@ def _token_hit(token: str, token_set) -> bool:
         min(len(token), len(t)) >= 5 and (t.startswith(token) or token.startswith(t))
         for t in token_set
     )
+
+
+def core_domain_tokens(terms, ratio: float = 0.05) -> set:
+    """Token GROUPS (prefix-5 families: reseau+reseaux, telecom+telecoms+
+    telecommunications) repeated across many preset terms = the actual
+    domain core. Grouping matters: synonym variants split the vote per
+    exact token. Peripheral tokens from a few compound terms must not
+    alone prove relevance — any engineering posting contains them.
+    Empty when no group repeats enough (small presets)."""
+    from collections import Counter
+    terms = terms or []
+    if not terms:
+        return set()
+    group_counts = Counter()
+    token_group = {}
+    for term in terms:
+        seen_groups = set()
+        for tok in _strong_domain_tokens([term]):
+            g = tok[:5]
+            token_group[tok] = g
+            if g not in seen_groups:
+                group_counts[g] += 1
+                seen_groups.add(g)
+    import math
+    threshold = max(3, math.ceil(len(terms) * ratio))
+    core_groups = {g for g, c in group_counts.items() if c >= threshold}
+    return {t for t, g in token_group.items() if g in core_groups}
 
 
 def domain_token_counts(title: str, text: str, terms):
@@ -153,7 +204,19 @@ def passes_domain_gate(title: str, text: str, preset_terms, is_custom: bool) -> 
     if passes_preset_gate(title, text, preset_terms, True):
         return True
     in_title, in_body = domain_token_counts(title, f"{title or ''} {text or ''}", preset_terms)
-    return in_title >= 1 and in_body >= 2
+    # Large AI-generated term lists inevitably carry more near-generic tokens;
+    # demand one more independent body hit when the title has only a single
+    # strong token, so a stray token in a long description cannot pass alone.
+    required_body = 3 if (len(_strong_domain_tokens(preset_terms)) > 50 and in_title < 2) else 2
+    if in_title < 1 or in_body < required_body:
+        return False
+    core = core_domain_tokens(preset_terms)
+    if core and not any(_token_hit(t, _title_token_set(title or "")) for t in core):
+        # No core-domain word in the title: accept only on >=2 distinct
+        # strong title tokens (secondary domains in the preset, e.g.
+        # SOC + cybersecurite alongside a reseau core).
+        return in_title >= 2
+    return True
 
 
 class ScrapedLead:

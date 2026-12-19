@@ -231,7 +231,8 @@ def _kw_build_prompt_compact(goal: str, data: KeywordGenerateRequest, need: int,
         f"Place:{data.place.strip() or 'Morocco FR+EN'} Extra:{data.extra.strip() or 'none'}. "
         f"Output: {{\"name\":\"short no emoji\",\"include\":[...],\"exclude\":[...]}}. "
         f"include: {need}+ phrases, 1-4 words, same intent. FR+EN, synonyms, abbreviations+expanded, "
-        f"word-order variants, singular/plural, recruiter phrasing. No accent dupes. No commas in terms. "
+        f"word-order variants, singular/plural, recruiter phrasing. Variants must change a DOMAIN word, "
+        f"never only country/language/filler words. No accent dupes. No commas in terms. "
         f"No generic singles (job,hire,work).{extra} exclude: 12+ opposite terms, no overlap."
     )
 
@@ -339,6 +340,9 @@ def _kw_build_prompt(goal: str, data: KeywordGenerateRequest, existing_include, 
         "   - word-order variants (stage reseau, reseau stagiaire, network intern, intern network...)\n"
         "   - singular/plural and recruiter title phrasing (offre de stage..., recrute un stagiaire..., looking for a...)\n"
         "   - skill/tool combinations natural to the field\n"
+        "   Every variant MUST change a domain word (synonym, abbreviation or tool). NEVER create variants that "
+        "only swap country/language/filler words (Maroc, français, anglais, arabe, bilingue, recrutement, recherche, formation...). "
+        "Those filler swaps waste slots and make unrelated offers match.\n"
         "2. Do NOT waste slots on accent-only duplicates (the matcher folds accents). Every term must be a real variant.\n"
         "3. No generic single words alone (job, hire, work, emploi...). No term may contain a comma.\n"
         "4. \"exclude\": at least 12 short terms for the OPPOSITE intent/level (e.g. for an internship: senior, confirme, CDI, manager, 5+ ans d experience...). "
@@ -403,7 +407,9 @@ async def generate_keywords(data: KeywordGenerateRequest, db: AsyncSession = Dep
         if len(include) >= _KEYWORD_MIN_INCLUDE and len(exclude) >= _KEYWORD_MIN_EXCLUDE:
             break
 
-    include = _kw_clean_terms(include)
+    # Cap at 80: beyond that, extra AI variants are filler that loosens the
+    # scrapers' domain-token gate instead of adding real coverage.
+    include = _kw_clean_terms(include)[:80]
     include_keys = {_kw_fold(t) for t in include}
     exclude = [t for t in _kw_clean_terms(exclude) if _kw_fold(t) not in include_keys]
 
