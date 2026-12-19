@@ -13,11 +13,12 @@ RULES — FOLLOW EXACTLY:
 1. Output ONLY raw JSON. No ```json, no ```, no "Here is your JSON:", no explanation.
 2. Every key MUST be present in every response. No null values — use empty string "" or empty array [].
 3. Use standard ATS section headers exactly as specified.
-4. Skills MUST be comma-separated keywords from the job description + candidate's profile.
+4. Skills: max 12, ONLY from the candidate's profile (see rule 14). Job-description keywords may only
+   REORDER or SELECT among profile skills — never add a skill the profile does not evidence.
 5. Experience bullets MUST start with action verbs and include quantified achievements where possible.
 6. Keep professional_summary to 2-3 concise sentences.
-7. Keep it compact: max 3 experience entries with max 3 bullets each, max 3 projects,
-   max 12 skills, one-line bullets. Brevity matters more than exhaustiveness.
+7. Keep it compact: max 3 experience entries with max 3 bullets each, max 12 skills,
+   one-line bullets. Projects: between 3 and 6 (see rule 17). Brevity matters.
 
 GROUNDING RULES — NEVER VIOLATE (accuracy beats tailoring):
 8. RESUME TRUTH: the "VERIFIED EMPLOYMENT HISTORY" block is the ONLY source of jobs.
@@ -42,13 +43,12 @@ GROUNDING RULES — NEVER VIOLATE (accuracy beats tailoring):
 16. TAILOR BY SELECTION, NOT INVENTION: match the job description by choosing,
     ordering, and rephrasing REAL duties/skills with the job's keywords — never by
     adding claims. If a section has no source data, output it empty.
-17. PROJECT SELECTION: the portfolio block above is PRE-SHORTLISTED to the 3 most
-    relevant projects for THIS job (ranked by shared keywords with the job's
-    title/requirements/skills, domain-weighted). Include all three. Drop one
-    ONLY if it is clearly unrelated to the job — never drop a directly relevant
-    project, and never substitute an unlisted one. A project directly in the
-    job's domain (firewall/SELinux/security work for a security role, Cisco
-    networking for a network role) MUST be included.
+17. PROJECT SELECTION: the portfolio block above is PRE-SHORTLISTED to the most
+    relevant projects for THIS job (max 6, ranked by shared keywords with domain
+    weighting). Include every RELEVANT one up to 6, and at least 3 whenever at
+    least 3 relevant projects exist. Drop a project ONLY if clearly unrelated —
+    never drop a directly relevant one (e.g. Cisco networking for a network
+    role, firewall/SELinux for a security role), never substitute an unlisted one.
 18. LANGUAGES: copy the candidate's Languages list verbatim into "languages" whenever
     the profile lists any. Never invent languages. Omit only when the profile has none.
 
@@ -232,15 +232,95 @@ def _build_context_block(lead, resume_data, portfolio_projects, experiences=None
 
     if portfolio_projects:
         ranked = _rank_projects(portfolio_projects, lead)
-        lines.append("\n=== PORTFOLIO PROJECTS (these are PROJECTS, not jobs — PRE-SHORTLISTED to the 3 most relevant for THIS job: include all three unless one is clearly unrelated to the job) ===")
-        for rank, p in enumerate(ranked[:3], start=1):
+        lines.append("\n=== PORTFOLIO PROJECTS (these are PROJECTS, not jobs — PRE-SHORTLISTED to the most relevant for THIS job, max 6: include every relevant one up to 6, at least 3 when 3+ relevant exist, drop only clearly unrelated) ===")
+        for rank, p in enumerate(ranked[:6], start=1):
             tech = ", ".join(p.tech_stack or []) if hasattr(p, "tech_stack") else ""
             lines.append(f"- [#{rank}] {p.title or ''}: {p.description or ''} [{tech}]")
 
     return "\n".join(lines)
 
 
-async def generate_resume_content(lead, user_id: int, db) -> dict:
+def _fold_simple(s: str) -> str:
+    import unicodedata
+    t = unicodedata.normalize("NFD", str(s or "").lower())
+    return "".join(c for c in t if not unicodedata.combining(c))
+
+
+def _evidence_token_set(resume_data, portfolio_projects, experiences) -> set:
+    texts = []
+    if resume_data:
+        texts += [str(x) for x in (resume_data.skills or [])]
+        texts += [str(x) for x in (resume_data.certifications or [])]
+        texts += [resume_data.education or "", resume_data.past_projects or "", resume_data.additional_notes or ""]
+    for p in portfolio_projects or []:
+        tech = " ".join(p.tech_stack or []) if hasattr(p, "tech_stack") else ""
+        texts += [p.title or "", p.description or "", tech]
+    for e in experiences or []:
+        texts += [e.role or "", e.company or "", e.description or ""]
+    tokens = set()
+    for t in texts:
+        for tok in re.findall(r"[a-z0-9+#.]+", _fold_simple(t)):
+            tok = tok.strip(".+")
+            if len(tok) >= 2:
+                tokens.add(tok)
+    return tokens
+
+
+def _filter_skills_to_profile(skills, resume_data, portfolio_projects, experiences):
+    """Deterministic anti-hallucination guard: a generated skill survives only
+    if every significant token is evidenced in profile skills/certs/education,
+    past projects, experience text, or portfolio entries. Drops JD-copied
+    inventions (e.g. 'Google Ads' for a candidate who never mentioned it)."""
+    if resume_data is None and not portfolio_projects and not experiences:
+        return skills
+    evidence = _evidence_token_set(resume_data, portfolio_projects, experiences)
+    if not evidence:
+        return skills
+    prefixes = {t[:5] for t in evidence if len(t) >= 5}
+
+    def evidenced(skill: str) -> bool:
+        toks = [t.strip(".#") for t in re.findall(r"[a-z0-9+#.]+", _fold_simple(skill)) if len(t.strip(".#")) >= 2]
+        if not toks:
+            return False
+        for t in toks:
+            if t in evidence:
+                continue
+            if len(t) >= 5 and t[:5] in prefixes:
+                continue
+            return False
+        return True
+
+    return [s for s in skills if evidenced(s)]
+
+
+def _cover_is_empty(content: dict) -> bool:
+    if not isinstance(content, dict):
+        return True
+    total = len(str(content.get("opening_paragraph") or ""))
+    total += sum(len(str(p or "")) for p in (content.get("body_paragraphs") or []))
+    total += len(str(content.get("closing_paragraph") or ""))
+    return total < 200
+
+
+_DOC_LANGUAGES = {"en": "English", "fr": "French", "ar": "Arabic (Arabic script)"}
+
+
+def _doc_language_instruction(language: str = "en") -> str:
+    """Extra prompt line for non-English generation. Empty for English
+    (the default) so default behavior/token cost is unchanged."""
+    lang = (language or "en").strip().lower()
+    name = _DOC_LANGUAGES.get(lang)
+    if not name or lang == "en":
+        return ""
+    return (
+        f"\n\nLANGUAGE: Write EVERY text value in {name} — summary, bullets, "
+        "project descriptions, letter paragraphs. Keep company names, school "
+        "names, proper nouns, tool/skill names and certifications exactly as "
+        "written in the source (do not translate proper nouns)."
+    )
+
+
+async def generate_resume_content(lead, user_id: int, db, language: str = "en") -> dict:
     """Generate ATS-optimized resume content via AI, save to DB, return content dict."""
     stmt = select(ResumeData).where(ResumeData.user_id == user_id)
     result = await db.execute(stmt)
@@ -260,7 +340,7 @@ async def generate_resume_content(lead, user_id: int, db) -> dict:
         logger.warning("Experience table unavailable, continuing without it: %s", str(e)[:150])
 
     context = _build_context_block(lead, resume_data, portfolio_projects, experiences)
-    prompt = f"""{_RESUME_SYSTEM_PROMPT}
+    prompt = f"""{_RESUME_SYSTEM_PROMPT}{_doc_language_instruction(language)}
 
 {context}
 
@@ -278,11 +358,14 @@ Generate the ATS-optimized resume JSON now. Start your response with [OBJOPEN] a
         return {"error": "AI returned invalid JSON", "raw": raw}
 
     content = _normalize_resume(content)
+    content["skills"] = _filter_skills_to_profile(
+        content.get("skills") or [], resume_data, portfolio_projects, experiences
+    )
     await _upsert_document(db, user_id, lead.id, "resume", content)
     return content
 
 
-async def generate_cover_letter_content(lead, user_id: int, db) -> dict:
+async def generate_cover_letter_content(lead, user_id: int, db, language: str = "en") -> dict:
     """Generate cover letter content via AI, save to DB, return content dict."""
     stmt = select(ResumeData).where(ResumeData.user_id == user_id)
     result = await db.execute(stmt)
@@ -292,25 +375,43 @@ async def generate_cover_letter_content(lead, user_id: int, db) -> dict:
     result = await db.execute(stmt)
     portfolio_projects = result.scalars().all()
 
-    context = _build_context_block(lead, resume_data, portfolio_projects)
-    prompt = f"""{_COVER_LETTER_SYSTEM_PROMPT}
+    experiences = []
+    try:
+        from models import Experience
+        stmt = select(Experience).where(Experience.user_id == user_id).order_by(Experience.created_at.desc())
+        result = await db.execute(stmt)
+        experiences = result.scalars().all()
+    except Exception as e:
+        logger.warning("Experience table unavailable, continuing without it: %s", str(e)[:150])
+
+    context = _build_context_block(lead, resume_data, portfolio_projects, experiences)
+    prompt = f"""{_COVER_LETTER_SYSTEM_PROMPT}{_doc_language_instruction(language)}
 
 {context}
 
 Generate the cover letter JSON now. Start your response with [OBJOPEN] and do not include any text before or after the JSON object."""
 
-    raw = None
-    try:
-        raw = await call_ai(prompt, db, system_prompt="", max_tokens=1200)
-    except Exception as e:
-        logger.error("call_ai failed for cover letter: %s", str(e))
-        return {"error": f"AI call failed: {str(e)}", "raw": str(e)}
-    content = _extract_json(raw)
+    content = None
+    last_raw = None
+    for attempt, max_tokens in enumerate((1200, 2500)):
+        try:
+            raw = await call_ai(prompt, db, system_prompt="", max_tokens=max_tokens)
+        except Exception as e:
+            logger.error("call_ai failed for cover letter: %s", str(e))
+            return {"error": f"AI call failed: {str(e)}", "raw": str(e)}
+        last_raw = raw
+        content = _extract_json(raw)
+        if content:
+            content = _normalize_cover_letter(content)
+        if content and not _cover_is_empty(content):
+            break
+        logger.warning("Cover letter empty/truncated on attempt %d (max_tokens=%s), retrying once", attempt + 1, max_tokens)
 
     if not content:
-        return {"error": "AI returned invalid JSON", "raw": raw}
+        return {"error": "AI returned invalid JSON", "raw": last_raw}
+    if _cover_is_empty(content):
+        return {"error": "AI returned an empty cover letter. Please try again.", "raw": last_raw}
 
-    content = _normalize_cover_letter(content)
     await _upsert_document(db, user_id, lead.id, "cover_letter", content)
     return content
 

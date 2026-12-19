@@ -1,4 +1,9 @@
-import { Document, Page, Text, View, StyleSheet } from '@react-pdf/renderer'
+import { Document, Page, Text, View, StyleSheet, Font } from '@react-pdf/renderer'
+
+try {
+  Font.register({ family: 'NotoSansArabic', src: 'https://cdn.jsdelivr.net/fontsource/fonts/noto-sans-arabic@latest/arabic-400-normal.ttf' })
+  Font.register({ family: 'NotoSansArabic', fontWeight: 700, src: 'https://cdn.jsdelivr.net/fontsource/fonts/noto-sans-arabic@latest/arabic-700-normal.ttf' })
+} catch (e) { /* Arabic font optional — Latin rendering unaffected */ }
 
 const styles = StyleSheet.create({
   page: {
@@ -8,6 +13,9 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     lineHeight: 1.5,
     color: '#222',
+  },
+  arabicPage: {
+    fontFamily: 'NotoSansArabic',
   },
   header: {
     marginBottom: 40,
@@ -51,10 +59,11 @@ const CoverLetterPDF = ({ content, userName, userEmail, userPhone }) => {
   const today = new Date().toLocaleDateString('en-GB', {
     year: 'numeric', month: 'long', day: 'numeric',
   })
+  const hasArabic = /[\u0600-\u06FF]/.test(JSON.stringify(content || ''))
 
   return (
     <Document>
-      <Page size="A4" style={styles.page}>
+      <Page size="A4" style={[styles.page, hasArabic && styles.arabicPage]}>
         <View style={styles.header}>
           <Text style={styles.name}>{userName || 'Your Name'}</Text>
           {userEmail && <Text style={styles.contact}>{userEmail}</Text>}

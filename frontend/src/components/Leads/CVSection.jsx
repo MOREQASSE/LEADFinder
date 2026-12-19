@@ -4,7 +4,18 @@ import api from '../../services/api'
 import ResumePDF from './ResumePDF'
 import CoverLetterPDF from './CoverLetterPDF'
 
+const DOC_LANGUAGES = [
+  { code: 'en', label: 'ENG' },
+  { code: 'fr', label: 'FRA' },
+  { code: 'ar', label: 'AR' },
+]
+const LANG_SETTING_KEY = 'cv_generation_language'
+
 const CVSection = ({ lead }) => {
+  const [language, setLanguage] = useState(() => {
+    const saved = localStorage.getItem(`leadfinder_${LANG_SETTING_KEY}`)
+    return DOC_LANGUAGES.some(l => l.code === saved) ? saved : 'en'
+  })
   const [resume, setResume] = useState(null)
   const [coverLetter, setCoverLetter] = useState(null)
   const [generating, setGenerating] = useState({ resume: false, coverLetter: false })
@@ -13,6 +24,24 @@ const CVSection = ({ lead }) => {
   const [userPhone, setUserPhone] = useState('')
   const [userLocation, setUserLocation] = useState('')
   const [userPortfolio, setUserPortfolio] = useState('')
+
+  // Remembered preference: loaded once from server settings (localStorage
+  // covers the first paint), then applied to every lead automatically.
+  useEffect(() => {
+    api.get(`/settings/${LANG_SETTING_KEY}`).then((res) => {
+      const code = res.data?.value
+      if (DOC_LANGUAGES.some(l => l.code === code)) {
+        setLanguage(code)
+        localStorage.setItem(`leadfinder_${LANG_SETTING_KEY}`, code)
+      }
+    }).catch(() => {})
+  }, [])
+
+  const selectLanguage = (code) => {
+    setLanguage(code)
+    localStorage.setItem(`leadfinder_${LANG_SETTING_KEY}`, code)
+    api.post('/settings/bulk-update', { settings: { [LANG_SETTING_KEY]: code } }).catch(() => {})
+  }
 
   useEffect(() => {
     if (!lead?.id) return
@@ -41,7 +70,7 @@ const CVSection = ({ lead }) => {
       const endpoint = type === 'resume'
         ? `/automation/${lead.id}/generate-resume`
         : `/automation/${lead.id}/generate-cover-letter`
-      const res = await api.post(endpoint)
+      const res = await api.post(endpoint, { language })
       if (type === 'resume') setResume(res.data)
       else setCoverLetter(res.data)
     } catch (err) {
@@ -65,6 +94,23 @@ const CVSection = ({ lead }) => {
               AI-generated tailored for this job
             </p>
           </div>
+        </div>
+        <div className="flex items-center gap-2" title="Language used by the generator (remembered for next time)">
+          <i className="fa-solid fa-language text-orange-500 text-lg"></i>
+          {DOC_LANGUAGES.map((l) => (
+            <button
+              key={l.code}
+              type="button"
+              onClick={() => selectLanguage(l.code)}
+              className={`text-[11px] font-black tracking-wider px-3 py-1.5 border-[2px] border-black transition-all ${
+                language === l.code
+                  ? 'bg-orange-500 text-white shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] -translate-x-[1px] -translate-y-[1px]'
+                  : 'bg-white text-gray-600 hover:text-orange-600'
+              }`}
+            >
+              {l.label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -131,7 +177,7 @@ const CVSection = ({ lead }) => {
                 fileName={`${sanitize(lead?.title)}_${sanitize(userName)}_Resume.pdf`}
                 className="text-[10px] font-black uppercase text-orange-500 hover:text-orange-400 transition-colors"
               >
-                {({ loading }) => loading ? 'Preparing...' : '⬇ Download Resume PDF'}
+                {({ loading }) => loading ? 'Preparing...' : <><i className="fa-solid fa-download mr-1.5"></i>Download Resume PDF</>}
               </PDFDownloadLink>
             </div>
           )}
@@ -195,7 +241,7 @@ const CVSection = ({ lead }) => {
                 fileName={`${sanitize(lead?.title)}_${sanitize(userName)}_Cover_Letter.pdf`}
                 className="text-[10px] font-black uppercase text-orange-500 hover:text-orange-400 transition-colors"
               >
-                {({ loading }) => loading ? 'Preparing...' : '⬇ Download Cover Letter PDF'}
+                {({ loading }) => loading ? 'Preparing...' : <><i className="fa-solid fa-download mr-1.5"></i>Download Cover Letter PDF</>}
               </PDFDownloadLink>
             </div>
           )}

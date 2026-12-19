@@ -871,6 +871,32 @@ _SKILLS = [
     (r"\bnegotiation\b|négociation|التفاوض", "Negotiation"),
     (r"\borganization\b|\borganisation\b", "Organization"),
     (r"تطوير\s+الويب|مطور\s+ويب|مطور\s+مواقع|تصميم\s+مواقع|تطوير\s+مواقع|تطوير\s+المواقع", "Web Development"),
+    # Networking / telecom / infrastructure (were missing entirely — a network
+    # CV fell back to generic web/design skills only).
+    (r"\bcisco\b", "Cisco"),
+    (r"\bccna\b", "CCNA"),
+    (r"\bccnp\b", "CCNP"),
+    (r"\bospf\b", "OSPF"),
+    (r"\bbgp\b|\bmpls\b", "BGP/MPLS"),
+    (r"\bvlan\b", "VLAN"),
+    (r"\bsdn\b|open\s*daylight", "SDN"),
+    (r"\brestconf\b|\byang\b", "RESTCONF/YANG"),
+    (r"\bnetworking\b|network\s+engineering|ingénierie\s+réseaux?|réseaux?\s+(?:et\s+télécom|télécoms?)", "Networking"),
+    (r"télécommunications?|telecommunications?", "Telecommunications"),
+    (r"\bftth\b|\bgpon\b|\bolt\b", "FTTH/GPON"),
+    (r"\bvoip\b", "VoIP"),
+    (r"\bwireshark\b", "Wireshark"),
+    (r"packet\s*tracer", "Packet Tracer"),
+    (r"\bgns3\b", "GNS3"),
+    (r"\bmininet\b", "Mininet"),
+    (r"\blora\b", "LoRa"),
+    (r"\biot\b|internet\s+des\s+objets", "IoT"),
+    (r"\bfirewall\b|pare[-\s]?feu", "Firewall"),
+    (r"\bselinux\b", "SELinux"),
+    (r"\bopenssh\b|\bssh\b", "SSH"),
+    (r"\blinux\b", "Linux"),
+    (r"\btcp\s*/\s*ip\b", "TCP/IP"),
+    (r"\bipv6\b", "IPv6"),
 ]
 
 
@@ -879,7 +905,7 @@ def _extract_skills(text: str) -> list:
     for pattern, display in _SKILLS:
         if re.search(pattern, text):
             found.append(display)
-    return _dedupe(found)[:20]
+    return _dedupe(found)[:30]
 
 
 # ---------------------------------------------------------------------------

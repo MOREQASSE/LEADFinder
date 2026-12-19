@@ -523,6 +523,85 @@ async def upload_resume(data: ResumeUpload, db: AsyncSession = Depends(get_db), 
     await db.refresh(resume)
     return resume
 
+class ResumeExtractRequest(BaseModel):
+    field: str = ""        # skills | certifications
+    raw_text: str = ""     # optional: current editor text if not saved yet
+
+
+@router.post("/resume/extract-more")
+async def extract_more_resume_fields(data: ResumeExtractRequest, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Auto-extract skills/certifications from the uploaded resume text and
+    APPEND them to the stored list. Existing entries are never removed or
+    reordered; extracted duplicates (case/accent-insensitive) are skipped.
+    Primary path is the AI parser (same provider chain as everywhere);
+    regex extractors are the fallback."""
+    import unicodedata
+
+    field = (data.field or "").strip().lower()
+    if field not in ("skills", "certifications"):
+        raise HTTPException(status_code=422, detail="field must be 'skills' or 'certifications'")
+
+    result = await db.execute(select(ResumeData).where(ResumeData.user_id == current_user.id))
+    resume = result.scalars().first()
+    if not resume:
+        raise HTTPException(status_code=400, detail="Upload a resume first, then extract from it.")
+    raw = (data.raw_text or "").strip() or (resume.raw_text or "")
+    if not raw.strip():
+        raise HTTPException(status_code=400, detail="No resume text found. Upload or paste your resume first.")
+
+    extracted = []
+    try:
+        from ai.ai_resume_parser import ai_parse_resume
+        parsed = await ai_parse_resume(raw, db)
+        extracted = parsed.get(field) or []
+    except Exception:
+        extracted = []
+    if not extracted:
+        from ai.resume_parser import _extract_skills, _extract_certifications
+        extracted = _extract_skills(raw.lower()) if field == "skills" else _extract_certifications(raw)
+
+    def _fold(s: str) -> str:
+        t = unicodedata.normalize("NFD", str(s or "").lower())
+        return "".join(c for c in t if not unicodedata.combining(c)).strip()
+
+    def _clean(item):
+        t = re.sub(r"\s+", " ", str(item or "")).strip(" \t\"'`•-–—:;.")
+        if not t or len(t) > 80:
+            return ""
+        if re.fullmatch(r"[\d./-]+", t):  # numbers / fractions like "1/2" are parser junk
+            return ""
+        return t
+
+    existing = getattr(resume, field) or []
+    if isinstance(existing, str):
+        try:
+            existing = json.loads(existing)
+        except Exception:
+            existing = [s.strip() for s in existing.split(",") if s.strip()]
+    existing = [str(x) for x in existing]
+
+    seen = {_fold(x) for x in existing}
+    added = []
+    cleaned_count = 0
+    for item in extracted or []:
+        c = _clean(item)
+        if not c:
+            continue
+        cleaned_count += 1
+        key = _fold(c)
+        if key in seen:
+            continue
+        seen.add(key)
+        added.append(c)
+    skipped = cleaned_count - len(added)
+
+    merged = existing + added
+    setattr(resume, field, merged)
+    await db.commit()
+    await db.refresh(resume)
+    return {"field": field, "added": added, "skipped": skipped, "total": merged}
+
+
 @router.put("/resume", response_model=ResumeDataOut)
 async def update_resume(data: ResumeUpdate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     result = await db.execute(select(ResumeData).where(ResumeData.user_id == current_user.id).limit(1))

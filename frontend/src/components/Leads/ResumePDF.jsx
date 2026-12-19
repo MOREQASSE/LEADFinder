@@ -1,4 +1,9 @@
-import { Document, Page, Text, View, StyleSheet } from '@react-pdf/renderer'
+import { Document, Page, Text, View, StyleSheet, Font } from '@react-pdf/renderer'
+
+try {
+  Font.register({ family: 'NotoSansArabic', src: 'https://cdn.jsdelivr.net/fontsource/fonts/noto-sans-arabic@latest/arabic-400-normal.ttf' })
+  Font.register({ family: 'NotoSansArabic', fontWeight: 700, src: 'https://cdn.jsdelivr.net/fontsource/fonts/noto-sans-arabic@latest/arabic-700-normal.ttf' })
+} catch (e) { /* Arabic font optional — Latin rendering unaffected */ }
 
 const styles = StyleSheet.create({
   page: {
@@ -7,6 +12,9 @@ const styles = StyleSheet.create({
     fontSize: 9.5,
     lineHeight: 1.35,
     color: '#222',
+  },
+  arabicPage: {
+    fontFamily: 'NotoSansArabic',
   },
   name: {
     fontSize: 22,
@@ -118,9 +126,11 @@ const styles = StyleSheet.create({
   },
 })
 
-const ResumePDF = ({ content, userName, userEmail, userPhone, userLocation, userPortfolio }) => (
+const ResumePDF = ({ content, userName, userEmail, userPhone, userLocation, userPortfolio }) => {
+  const hasArabic = /[\u0600-\u06FF]/.test(JSON.stringify(content || ''))
+  return (
   <Document>
-    <Page size="A4" style={styles.page}>
+    <Page size="A4" style={[styles.page, hasArabic && styles.arabicPage]}>
       <Text style={styles.name}>{userName || 'Your Name'}</Text>
       <View style={styles.contactLine}>
         {userEmail && <Text>{userEmail}</Text>}
@@ -152,7 +162,7 @@ const ResumePDF = ({ content, userName, userEmail, userPhone, userLocation, user
         <>
           <Text style={styles.sectionHeader}>Experience</Text>
           {content.professional_experience.map((exp, i) => (
-            <View key={i} style={styles.experienceBlock} wrap={false}>
+            <View key={i} style={styles.experienceBlock}>
               <View style={styles.experienceHeader}>
                 <Text style={styles.jobTitle}>{exp.job_title}</Text>
                 <Text style={styles.dates}>{exp.dates || ''}</Text>
@@ -174,7 +184,7 @@ const ResumePDF = ({ content, userName, userEmail, userPhone, userLocation, user
         <>
           <Text style={styles.sectionHeader}>Projects</Text>
           {content.projects.map((proj, i) => (
-            <View key={i} style={styles.projectBlock} wrap={false}>
+            <View key={i} style={styles.projectBlock}>
               <View style={styles.projectHeader}>
                 <Text style={styles.projectTitle}>{proj.name}</Text>
                 {proj.technologies?.length > 0 && (
@@ -213,6 +223,7 @@ const ResumePDF = ({ content, userName, userEmail, userPhone, userLocation, user
       )}
     </Page>
   </Document>
-)
+  )
+}
 
 export default ResumePDF

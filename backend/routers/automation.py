@@ -811,9 +811,14 @@ async def get_generated_documents(
     return docs
 
 
+class GenerateDocRequest(BaseModel):
+    language: str = "en"  # en | fr | ar — document generation language
+
+
 @router.post("/{lead_id}/generate-resume")
 async def generate_resume(
     lead_id: int,
+    data: GenerateDocRequest | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -824,7 +829,7 @@ async def generate_resume(
 
     from ai.resume_generator import generate_resume_content
     try:
-        content = await generate_resume_content(lead, current_user.id, db)
+        content = await generate_resume_content(lead, current_user.id, db, language=(data.language if data else "en"))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Unexpected error: {str(e)}")
     if "error" in content:
@@ -835,6 +840,7 @@ async def generate_resume(
 @router.post("/{lead_id}/generate-cover-letter")
 async def generate_cover_letter(
     lead_id: int,
+    data: GenerateDocRequest | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -845,7 +851,7 @@ async def generate_cover_letter(
 
     from ai.resume_generator import generate_cover_letter_content
     try:
-        content = await generate_cover_letter_content(lead, current_user.id, db)
+        content = await generate_cover_letter_content(lead, current_user.id, db, language=(data.language if data else "en"))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Unexpected error: {str(e)}")
     if "error" in content:

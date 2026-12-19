@@ -3,10 +3,15 @@ import api from '../../services/api'
 import toast from 'react-hot-toast'
 import ExperienceManager from './ExperienceManager'
 
-function Section({ title, children }) {
+function Section({ title, icon, children }) {
   return (
     <div className="border-[3px] border-black bg-white shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] overflow-hidden">
-      <div className="bg-[#f5f0eb] px-5 py-3 border-b-[3px] border-black">
+      <div className="bg-[#f5f0eb] px-5 py-3 border-b-[3px] border-black flex items-center gap-2.5">
+        {icon && (
+          <div className="w-7 h-7 bg-orange-500 border-[2px] border-black flex items-center justify-center shrink-0">
+            <i className={`fa-solid ${icon} text-white text-xs`}></i>
+          </div>
+        )}
         <h3 className="text-sm font-black uppercase tracking-wider text-gray-800">{title}</h3>
       </div>
       <div className="p-5 space-y-4">{children}</div>
@@ -47,7 +52,7 @@ function EditableField({ label, value, onChange, type = 'text', placeholder = ''
   )
 }
 
-function EditableListField({ label, value, onChange, placeholder = 'type and press Enter' }) {
+function EditableListField({ label, value, onChange, placeholder = 'type and press Enter', action = null }) {
   const [input, setInput] = React.useState('')
   const items = Array.isArray(value) ? value : []
 
@@ -65,7 +70,10 @@ function EditableListField({ label, value, onChange, placeholder = 'type and pre
 
   return (
     <div>
-      <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">{label}</label>
+      <div className="flex items-center justify-between mb-1.5">
+        <label className="text-[10px] font-black text-gray-500 uppercase tracking-widest">{label}</label>
+        {action}
+      </div>
       <div className="flex gap-2 mb-2">
         <input
           type="text"
@@ -126,6 +134,7 @@ export default function ResumeUploader() {
   const [dragOver, setDragOver] = React.useState(false)
   const [lastFileName, setLastFileName] = React.useState('')
   const [fields, setFields] = React.useState({})
+  const [extractingField, setExtractingField] = React.useState(null)
   const fileRef = React.useRef(null)
 
   React.useEffect(() => {
@@ -225,6 +234,39 @@ export default function ResumeUploader() {
     const file = e.target.files[0]
     if (file) uploadFile(file)
   }
+
+  const extractMore = async (field) => {
+    setExtractingField(field)
+    try {
+      const res = await api.post('/ai/resume/extract-more', { field, raw_text: text || '' })
+      const { added, skipped, total } = res.data
+      updateField(field, total)
+      setResume(prev => (prev ? { ...prev, [field]: total } : prev))
+      if (added.length) {
+        toast.success(`Added ${added.length} new ${field} from your resume (${skipped} already present, skipped)`)
+      } else {
+        toast.success(`No new ${field} found in your resume (${skipped} already in your list)`)
+      }
+    } catch (e) {
+      toast.error('Extract failed: ' + (e.response?.data?.detail || e.message))
+    } finally {
+      setExtractingField(null)
+    }
+  }
+
+  const extractButton = (field) => (
+    <button
+      type="button"
+      onClick={() => extractMore(field)}
+      disabled={extractingField !== null}
+      className="bg-orange-500 text-white border-2 border-black text-[10px] font-black uppercase tracking-wider px-2.5 py-1.5 shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:shadow-none hover:translate-x-[1px] hover:translate-y-[1px] transition-all disabled:opacity-50 flex items-center gap-1.5"
+      title={`Scan your uploaded resume and append any missing ${field} (existing entries are kept)`}
+    >
+      {extractingField === field
+        ? <><i className="fa-solid fa-circle-notch fa-spin"></i> Extracting...</>
+        : <><i className="fa-solid fa-wand-magic-sparkles"></i> Auto-extract</>}
+    </button>
+  )
 
   return (
     <div className="space-y-6">
@@ -349,7 +391,7 @@ export default function ResumeUploader() {
             </button>
           </div>
 
-          <Section title="Contact &amp; Identity">
+          <Section title="Contact &amp; Identity" icon="fa-address-card">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <EditableField label="Name" value={fields.name} onChange={(v) => updateField('name', v)} placeholder="Your full name" />
               <EditableField label="Email" value={fields.email} onChange={(v) => updateField('email', v)} placeholder="email@example.com" />
@@ -371,22 +413,22 @@ export default function ResumeUploader() {
             />
           </Section>
 
-          <Section title="Experience">
+          <Section title="Experience" icon="fa-briefcase">
             <ExperienceManager />
           </Section>
 
-          <Section title="Skills &amp; Expertise">
+          <Section title="Skills &amp; Expertise" icon="fa-brain">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <EditableField label="Experience (years)" type="number" value={fields.experience_years} onChange={(v) => updateField('experience_years', v)} placeholder="5" />
               <EditableField label="Education" value={fields.education} onChange={(v) => updateField('education', v)} placeholder="BS Computer Science" />
             </div>
-            <EditableListField label="Skills" value={fields.skills} onChange={(v) => updateField('skills', v)} placeholder="e.g. React" />
+            <EditableListField label="Skills" value={fields.skills} onChange={(v) => updateField('skills', v)} placeholder="e.g. React" action={extractButton('skills')} />
             <EditableListField label="Industries" value={fields.industries} onChange={(v) => updateField('industries', v)} placeholder="e.g. e-commerce" />
-            <EditableListField label="Certifications" value={fields.certifications} onChange={(v) => updateField('certifications', v)} placeholder="e.g. AWS Certified" />
+            <EditableListField label="Certifications" value={fields.certifications} onChange={(v) => updateField('certifications', v)} placeholder="e.g. AWS Certified" action={extractButton('certifications')} />
             <EditableListField label="Languages" value={fields.languages} onChange={(v) => updateField('languages', v)} placeholder="e.g. English" />
           </Section>
 
-          <Section title="Services &amp; Availability">
+          <Section title="Services &amp; Availability" icon="fa-handshake">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <EditableField label="Min Price (MAD)" type="number" value={fields.pricing_min} onChange={(v) => updateField('pricing_min', v)} />
               <EditableField label="Max Price (MAD)" type="number" value={fields.pricing_max} onChange={(v) => updateField('pricing_max', v)} />
@@ -396,7 +438,7 @@ export default function ResumeUploader() {
             <EditableListField label="Website Types" value={fields.website_types} onChange={(v) => updateField('website_types', v)} placeholder="e.g. e-commerce" />
           </Section>
 
-          <Section title="Additional Info">
+          <Section title="Additional Info" icon="fa-circle-info">
             <EditableField label="Past Projects" type="textarea" value={fields.past_projects} onChange={(v) => updateField('past_projects', v)} placeholder="Describe notable past projects..." />
             <EditableField label="Additional Notes" type="textarea" value={fields.additional_notes} onChange={(v) => updateField('additional_notes', v)} placeholder="Any other relevant info..." />
           </Section>
