@@ -16,6 +16,9 @@ PROMPT_KEYS = {
     "Lionbridge": "prompt_lionbridge_apply",
     "Joblia": "prompt_joblia_apply",
     "Stagiaires": "prompt_stagiaires_apply",
+    "RemoteOK": "prompt_remoteok_apply",
+    "Remotive": "prompt_remotive_apply",
+    "WeWorkRemotely": "prompt_weworkremotely_apply",
 }
 
 PLATFORM_OPENERS = {
@@ -29,6 +32,9 @@ PLATFORM_OPENERS = {
     "Lionbridge": "Apply for this Lionbridge job posting. Be professional and highlight relevant experience.",
     "Joblia": "Apply for this Joblia job posting (Morocco). Be professional and highlight relevant experience.",
     "Stagiaires": "Apply for this Stagiaires.ma internship posting (Morocco). Be professional and highlight relevant experience.",
+    "RemoteOK": "Apply for this RemoteOK remote job posting. Be professional and highlight relevant experience.",
+    "Remotive": "Apply for this Remotive remote job posting. Be professional and highlight relevant experience.",
+    "WeWorkRemotely": "Apply for this We Work Remotely job posting. Be professional and highlight relevant experience.",
 }
 
 SEED_PROMPTS = {
@@ -42,6 +48,9 @@ SEED_PROMPTS = {
     "prompt_lionbridge_apply": "Apply for this Lionbridge job posting. Be professional and highlight relevant experience.",
     "prompt_joblia_apply": "Apply for this Joblia job posting (Morocco). Be professional and highlight relevant experience.",
     "prompt_stagiaires_apply": "Apply for this Stagiaires.ma internship posting (Morocco). Be professional and highlight relevant experience.",
+    "prompt_remoteok_apply": "Apply for this RemoteOK remote job posting. Be professional and highlight relevant experience.",
+    "prompt_remotive_apply": "Apply for this Remotive remote job posting. Be professional and highlight relevant experience.",
+    "prompt_weworkremotely_apply": "Apply for this We Work Remotely job posting. Be professional and highlight relevant experience.",
 }
 
 

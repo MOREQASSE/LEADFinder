@@ -14,6 +14,9 @@ const PLATFORMS = [
   { id: 'Lionbridge', name: 'Lionbridge', icon: 'fa-crown', style: 'fas', desc: 'Lionbridge freelance & remote job postings' },
   { id: 'Joblia', name: 'Joblia', icon: 'fa-briefcase', style: 'fas', desc: 'Moroccan jobs & internships (joblia.ma)' },
   { id: 'Stagiaires', name: 'Stagiaires', icon: 'fa-graduation-cap', style: 'fas', desc: 'Moroccan internships & first jobs (stagiaires.ma)' },
+  { id: 'RemoteOK', name: 'RemoteOK', icon: 'fa-earth-americas', style: 'fas', desc: 'Worldwide remote jobs (remoteok.com)' },
+  { id: 'Remotive', name: 'Remotive', icon: 'fa-house-laptop', style: 'fas', desc: 'Worldwide remote jobs (remotive.com)' },
+  { id: 'WeWorkRemotely', name: 'WeWorkRemotely', icon: 'fa-laptop-house', style: 'fas', desc: 'Remote jobs worldwide (weworkremotely.com)' },
 ]
 
 const MODE_CONFIG = {

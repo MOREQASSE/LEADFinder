@@ -13,6 +13,9 @@ from scrapers.google_alerts import GoogleAlertsScraper
 from scrapers.lionbridge import LionbridgeScraper
 from scrapers.joblia import JobliaScraper
 from scrapers.stagiaires import StagiairesScraper
+from scrapers.remoteok import RemoteOKScraper
+from scrapers.remotive import RemotiveScraper
+from scrapers.weworkremotely import WeWorkRemotelyScraper
 from notifications import notify_new_lead
 from utils.ranking import calculate_rank
 from utils.currency import convert_to_mad
@@ -61,4 +64,7 @@ def start_scheduler():
     scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[LionbridgeScraper, 60])
     scheduler.add_job(run_scraper, IntervalTrigger(minutes=30), args=[JobliaScraper, 30])
     scheduler.add_job(run_scraper, IntervalTrigger(minutes=30), args=[StagiairesScraper, 30])
+    scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[RemoteOKScraper, 60])
+    scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[RemotiveScraper, 60])
+    scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[WeWorkRemotelyScraper, 60])
     scheduler.start()

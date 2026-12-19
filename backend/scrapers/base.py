@@ -219,6 +219,38 @@ def passes_domain_gate(title: str, text: str, preset_terms, is_custom: bool) -> 
     return True
 
 
+# Remote boards (RemoteOK/Remotive/WeWorkRemotely): the user is Morocco-based
+# and open to worldwide remote. A posting is eligible only when its stated
+# region explicitly includes worldwide/EMEA/Europe/Africa/Morocco. Everything
+# else (US/UK/Canada/Americas/Asia/Oceania-only, city/state, empty) is rejected
+# before the keyword gate — location-ineligible leads are junk for this user.
+_REMOTE_ELIGIBLE_TOKENS = (
+    "worldwide", "global", "anywhere", "emea", "europe", "africa",
+    "morocco", "maroc", "middle east",
+)
+
+
+def remote_location_eligible(location: str) -> bool:
+    loc = fold_text(location or "")
+    if not loc:
+        return False
+    return any(tok in loc for tok in _REMOTE_ELIGIBLE_TOKENS)
+
+
+_INTERNSHIP_TITLE_TOKENS = (
+    "intern", "internship", "trainee", "stagiaire", "stage pfe", "stage pfa",
+    "working student", "co-op",
+)
+
+
+def title_looks_internship(title: str) -> bool:
+    """Title-level internship inference for boards without a job-type field."""
+    low = fold_text(title or "")
+    if any(tok in low for tok in _INTERNSHIP_TITLE_TOKENS):
+        return True
+    return _term_in(low, "stage") and ("pfe" in low or "pfa" in low)
+
+
 class ScrapedLead:
     def __init__(self, title: str, platform: str, url: str, timestamp: Optional[datetime] = None,
                  author: str = "", description: str = "", budget_raw: str = "",

@@ -24,6 +24,9 @@ from scrapers.linkedin import LinkedInScraper
 from scrapers.lionbridge import LionbridgeScraper
 from scrapers.joblia import JobliaScraper
 from scrapers.stagiaires import StagiairesScraper
+from scrapers.remoteok import RemoteOKScraper
+from scrapers.remotive import RemotiveScraper
+from scrapers.weworkremotely import WeWorkRemotelyScraper
 from utils.ranking import calculate_rank
 from utils.currency import convert_to_mad
 from notifications import notify_new_lead
@@ -43,6 +46,9 @@ SCRAPERS = [
     (LionbridgeScraper, "Lionbridge"),
     (JobliaScraper, "Joblia"),
     (StagiairesScraper, "Stagiaires"),
+    (RemoteOKScraper, "RemoteOK"),
+    (RemotiveScraper, "Remotive"),
+    (WeWorkRemotelyScraper, "WeWorkRemotely"),
 ]
 
 class ScrapeRequest(BaseModel):
