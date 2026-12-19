@@ -5,18 +5,18 @@ import api from '../../services/api'
 
 const PLATFORMS = [
   { id: 'Reddit', name: 'Reddit', icon: 'fa-reddit', style: 'fab', desc: 'Find clients in webdev subreddits' },
-  { id: 'Craigslist', name: 'Craigslist', icon: 'fa-list', style: 'fas', desc: 'Local web development gigs' },
+  { id: 'Craigslist', name: 'Craigslist', icon: 'fa-list', style: 'fas', logo: '/platforms/craigslist.ico', desc: 'Local web development gigs' },
   { id: 'Mastodon', name: 'Mastodon', icon: 'fa-mastodon', style: 'fab', desc: 'Decentralized social network posts' },
-  { id: 'Indeed', name: 'Indeed', icon: 'fa-building', style: 'fas', desc: 'Job listings for web developers' },
-  { id: 'HackerNews', name: 'Hacker News', icon: 'fa-newspaper', style: 'fas', desc: 'Tech community freelance posts' },
-  { id: 'Google Alerts', name: 'Google Alerts', icon: 'fa-bell', style: 'fas', desc: 'Email alerts for web dev keywords' },
+  { id: 'Indeed', name: 'Indeed', icon: 'fa-building', style: 'fas', logo: '/platforms/indeed.svg', desc: 'Job listings for web developers' },
+  { id: 'HackerNews', name: 'Hacker News', icon: 'fa-newspaper', style: 'fas', logo: '/platforms/hackernews.svg', desc: 'Tech community freelance posts' },
+  { id: 'Google Alerts', name: 'Google Alerts', icon: 'fa-bell', style: 'fas', logo: '/platforms/googlealerts.png', desc: 'Email alerts for web dev keywords' },
   { id: 'LinkedIn', name: 'LinkedIn', icon: 'fa-linkedin', style: 'fab', desc: 'Find high-value professional job postings' },
-  { id: 'Lionbridge', name: 'Lionbridge', icon: 'fa-crown', style: 'fas', desc: 'Lionbridge freelance & remote job postings' },
-  { id: 'Joblia', name: 'Joblia', icon: 'fa-briefcase', style: 'fas', desc: 'Moroccan jobs & internships (joblia.ma)' },
-  { id: 'Stagiaires', name: 'Stagiaires', icon: 'fa-graduation-cap', style: 'fas', desc: 'Moroccan internships & first jobs (stagiaires.ma)' },
-  { id: 'RemoteOK', name: 'RemoteOK', icon: 'fa-earth-americas', style: 'fas', desc: 'Worldwide remote jobs (remoteok.com)' },
-  { id: 'Remotive', name: 'Remotive', icon: 'fa-house-laptop', style: 'fas', desc: 'Worldwide remote jobs (remotive.com)' },
-  { id: 'WeWorkRemotely', name: 'WeWorkRemotely', icon: 'fa-laptop-house', style: 'fas', desc: 'Remote jobs worldwide (weworkremotely.com)' },
+  { id: 'Lionbridge', name: 'Lionbridge', icon: 'fa-crown', style: 'fas', logo: '/platforms/lionbridge.svg', desc: 'Lionbridge freelance & remote job postings' },
+  { id: 'Joblia', name: 'Joblia', icon: 'fa-briefcase', style: 'fas', logo: '/platforms/joblia.ico', desc: 'Moroccan jobs & internships (joblia.ma)' },
+  { id: 'Stagiaires', name: 'Stagiaires', icon: 'fa-graduation-cap', style: 'fas', logo: '/platforms/stagiaires.ico', desc: 'Moroccan internships & first jobs (stagiaires.ma)' },
+  { id: 'RemoteOK', name: 'RemoteOK', icon: 'fa-earth-americas', style: 'fas', logo: '/platforms/remoteok.ico', desc: 'Worldwide remote jobs (remoteok.com)' },
+  { id: 'Remotive', name: 'Remotive', icon: 'fa-house-laptop', style: 'fas', logo: '/platforms/remotive.ico', desc: 'Worldwide remote jobs (remotive.com)' },
+  { id: 'WeWorkRemotely', name: 'WeWorkRemotely', icon: 'fa-laptop-house', style: 'fas', logo: '/platforms/weworkremotely.ico', desc: 'Remote jobs worldwide (weworkremotely.com)' },
 ]
 
 const MODE_CONFIG = {
@@ -277,7 +277,9 @@ export default function GetLeads() {
                         ? 'bg-white shadow-[3px_3px_0px_0px_rgba(0,0,0,1)]'
                         : 'bg-white shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]'
                     }`}>
-                      <i className={`${p.style} ${p.icon} ${active ? 'text-orange-500' : 'text-gray-400'}`}></i>
+                      {p.logo
+                        ? <img src={p.logo} alt={`${p.name} logo`} className="max-w-[44px] h-9 w-auto object-contain" />
+                        : <i className={`${p.style} ${p.icon} ${active ? 'text-orange-500' : 'text-gray-400'}`}></i>}
                     </div>
                     <span className={`text-sm font-black uppercase tracking-wider ${active ? 'text-white' : 'text-gray-800'}`}>
                       {p.name}
