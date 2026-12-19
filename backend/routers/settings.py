@@ -78,6 +78,8 @@ async def init_defaults(db: AsyncSession = Depends(get_db), current_user: User =
         "remoteok_max_leads": "20",
         "remotive_max_leads": "20",
         "weworkremotely_max_leads": "20",
+        "rekrute_max_details": "20",
+        "anapec_max_details": "20",
         "upwork_rss_url": "",
         "indeed_rss_url": "",
         "craigslist_rss_url": "",

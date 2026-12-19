@@ -6,8 +6,8 @@ import KeywordBuilder from './KeywordBuilder'
 import KeywordChips from './KeywordChips'
 
 const RECOMMENDED_PLATFORMS = {
-  job_hunter: 'Joblia,Stagiaires,LinkedIn,Indeed,RemoteOK,Remotive,WeWorkRemotely',
-  internship_scout: 'Joblia,Stagiaires,LinkedIn,Indeed,RemoteOK,Remotive,WeWorkRemotely',
+  job_hunter: 'Joblia,Stagiaires,LinkedIn,Indeed,RemoteOK,Remotive,WeWorkRemotely,Rekrute,ANAPEC',
+  internship_scout: 'Joblia,Stagiaires,LinkedIn,Indeed,RemoteOK,Remotive,WeWorkRemotely,Rekrute,ANAPEC',
   clients_excavator: 'Reddit,Craigslist,Mastodon,HackerNews',
 }
 
@@ -54,7 +54,7 @@ const BUILT_IN_PRESETS = {
     mode: 'job_hunter',
     keywords: {
       search_terms: 'network engineer,telecom engineer,network administrator,CCNA,CCNP,network security,VoIP,telecommunications,networking jobs,cisco engineer',
-      platforms: 'Indeed,HackerNews,Reddit,Joblia,Stagiaires,RemoteOK,Remotive,WeWorkRemotely',
+      platforms: 'Indeed,HackerNews,Reddit,Joblia,Stagiaires,RemoteOK,Remotive,WeWorkRemotely,Rekrute,ANAPEC',
       exclude_terms: 'intern,internship,student,junior,entry level'
     }
   },
@@ -65,7 +65,7 @@ const BUILT_IN_PRESETS = {
     mode: 'internship_scout',
     keywords: {
       search_terms: 'network engineer internship,telecom internship,network admin intern,CCNA intern,telecommunications internship,networking intern,stage telecom,offre de stage telecom,stage PFE reseau,stagiaire telecom,stage PFA',
-      platforms: 'Indeed,Reddit,Joblia,Stagiaires,RemoteOK,Remotive,WeWorkRemotely',
+      platforms: 'Indeed,Reddit,Joblia,Stagiaires,RemoteOK,Remotive,WeWorkRemotely,Rekrute,ANAPEC',
       exclude_terms: 'senior,lead,manager,principal,5+ years,10 years'
     }
   },
@@ -76,7 +76,7 @@ const BUILT_IN_PRESETS = {
     mode: 'job_hunter',
     keywords: {
       search_terms: 'cybersecurity engineer,security engineer,penetration tester,ethical hacker,security analyst,infosec engineer,CISO,security architect,blue team,red team,SIEM,soc analyst',
-      platforms: 'Indeed,HackerNews,Reddit,Joblia,Stagiaires,RemoteOK,Remotive,WeWorkRemotely',
+      platforms: 'Indeed,HackerNews,Reddit,Joblia,Stagiaires,RemoteOK,Remotive,WeWorkRemotely,Rekrute,ANAPEC',
       exclude_terms: 'intern,internship,student,junior,entry level'
     }
   },
@@ -87,7 +87,7 @@ const BUILT_IN_PRESETS = {
     mode: 'internship_scout',
     keywords: {
       search_terms: 'cybersecurity internship,security engineer intern,penetration testing intern,security analyst intern,ethical hacker intern,infosec internship,stage cybersecurite,offre de stage securite,stage PFE securite,stagiaire securite',
-      platforms: 'Indeed,Reddit,Joblia,Stagiaires,RemoteOK,Remotive,WeWorkRemotely',
+      platforms: 'Indeed,Reddit,Joblia,Stagiaires,RemoteOK,Remotive,WeWorkRemotely,Rekrute,ANAPEC',
       exclude_terms: 'senior,lead,manager,principal,5+ years,CISSP required'
     }
   },
@@ -435,7 +435,7 @@ export default function SearchPresets() {
     } catch (e) { /* backup unreadable too — keep the error visible */ }
   }
 
-  const allPlatforms = ['Reddit', 'Craigslist', 'Mastodon', 'Indeed', 'HackerNews', 'Google Alerts', 'LinkedIn', 'Lionbridge', 'Joblia', 'Stagiaires', 'RemoteOK', 'Remotive', 'WeWorkRemotely']
+  const allPlatforms = ['Reddit', 'Craigslist', 'Mastodon', 'Indeed', 'HackerNews', 'Google Alerts', 'LinkedIn', 'Lionbridge', 'Joblia', 'Stagiaires', 'RemoteOK', 'Remotive', 'WeWorkRemotely', 'Rekrute', 'ANAPEC']
 
   const togglePlatform = (platform) => {
     const current = customPlatforms.split(',').filter(p => p.trim())

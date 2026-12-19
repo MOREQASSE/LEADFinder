@@ -53,7 +53,12 @@ def parse_jobposting(html: str):
         try:
             parsed = json.loads(raw)
         except Exception:
-            continue
+            try:
+                # Some boards (Rekrute) emit raw control characters inside
+                # JSON strings — lenient parsing recovers the JobPosting.
+                parsed = json.loads(raw, strict=False)
+            except Exception:
+                continue
         for obj in _iter_ld_objects(parsed):
             if obj.get("@type") == "JobPosting":
                 return obj

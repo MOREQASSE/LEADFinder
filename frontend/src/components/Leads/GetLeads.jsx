@@ -17,6 +17,8 @@ const PLATFORMS = [
   { id: 'RemoteOK', name: 'RemoteOK', icon: 'fa-earth-americas', style: 'fas', logo: '/platforms/remoteok.ico', desc: 'Worldwide remote jobs (remoteok.com)' },
   { id: 'Remotive', name: 'Remotive', icon: 'fa-house-laptop', style: 'fas', logo: '/platforms/remotive.ico', desc: 'Worldwide remote jobs (remotive.com)' },
   { id: 'WeWorkRemotely', name: 'WeWorkRemotely', icon: 'fa-laptop-house', style: 'fas', logo: '/platforms/weworkremotely.ico', desc: 'Remote jobs worldwide (weworkremotely.com)' },
+  { id: 'Rekrute', name: 'Rekrute', icon: 'fa-building', style: 'fas', logo: '/platforms/rekrute.jpg', desc: 'Morocco jobs & internships (rekrute.com)' },
+  { id: 'ANAPEC', name: 'ANAPEC', icon: 'fa-landmark', style: 'fas', logo: '/platforms/anapec.png', desc: 'Public employment offers (anapec.ma)' },
 ]
 
 const MODE_CONFIG = {

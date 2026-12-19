@@ -37,6 +37,8 @@ export default function SearchFilterBar({ filters, onFilterChange }) {
         <option value="RemoteOK">RemoteOK</option>
         <option value="Remotive">Remotive</option>
         <option value="WeWorkRemotely">WeWorkRemotely</option>
+        <option value="Rekrute">Rekrute</option>
+        <option value="ANAPEC">ANAPEC</option>
       </select>
       <select className="border-[3px] border-black px-3 py-2 text-sm font-bold outline-none shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] focus:shadow-[1px_1px_0px_0px_rgba(0,0,0,1)] focus:translate-x-[1px] focus:translate-y-[1px] transition-all bg-white"
         value={filters.rank || ''} onChange={(e) => update('rank', e.target.value)}>

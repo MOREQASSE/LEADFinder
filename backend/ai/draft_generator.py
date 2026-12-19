@@ -19,6 +19,8 @@ PROMPT_KEYS = {
     "RemoteOK": "prompt_remoteok_apply",
     "Remotive": "prompt_remotive_apply",
     "WeWorkRemotely": "prompt_weworkremotely_apply",
+    "Rekrute": "prompt_rekrute_apply",
+    "ANAPEC": "prompt_anapec_apply",
 }
 
 PLATFORM_OPENERS = {
@@ -35,6 +37,8 @@ PLATFORM_OPENERS = {
     "RemoteOK": "Apply for this RemoteOK remote job posting. Be professional and highlight relevant experience.",
     "Remotive": "Apply for this Remotive remote job posting. Be professional and highlight relevant experience.",
     "WeWorkRemotely": "Apply for this We Work Remotely job posting. Be professional and highlight relevant experience.",
+    "Rekrute": "Apply for this Rekrute job posting (Morocco). Be professional and highlight relevant experience.",
+    "ANAPEC": "Apply for this ANAPEC job posting (Morocco). Be professional and highlight relevant experience.",
 }
 
 SEED_PROMPTS = {
@@ -51,6 +55,8 @@ SEED_PROMPTS = {
     "prompt_remoteok_apply": "Apply for this RemoteOK remote job posting. Be professional and highlight relevant experience.",
     "prompt_remotive_apply": "Apply for this Remotive remote job posting. Be professional and highlight relevant experience.",
     "prompt_weworkremotely_apply": "Apply for this We Work Remotely job posting. Be professional and highlight relevant experience.",
+    "prompt_rekrute_apply": "Apply for this Rekrute job posting (Morocco). Be professional and highlight relevant experience.",
+    "prompt_anapec_apply": "Apply for this ANAPEC job posting (Morocco). Be professional and highlight relevant experience.",
 }
 
 

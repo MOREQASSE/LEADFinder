@@ -27,6 +27,8 @@ from scrapers.stagiaires import StagiairesScraper
 from scrapers.remoteok import RemoteOKScraper
 from scrapers.remotive import RemotiveScraper
 from scrapers.weworkremotely import WeWorkRemotelyScraper
+from scrapers.rekrute import RekruteScraper
+from scrapers.anapec import AnapecScraper
 from utils.ranking import calculate_rank
 from utils.currency import convert_to_mad
 from notifications import notify_new_lead
@@ -49,6 +51,8 @@ SCRAPERS = [
     (RemoteOKScraper, "RemoteOK"),
     (RemotiveScraper, "Remotive"),
     (WeWorkRemotelyScraper, "WeWorkRemotely"),
+    (RekruteScraper, "Rekrute"),
+    (AnapecScraper, "ANAPEC"),
 ]
 
 class ScrapeRequest(BaseModel):

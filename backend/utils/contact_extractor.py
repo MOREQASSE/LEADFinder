@@ -216,6 +216,6 @@ async def extract_contact(platform: str, author: str, url: str, extra: dict = No
         return await extract_craigslist_contact(url)
     elif platform == "hackernews":
         return await extract_hackernews_contact(author)
-    elif platform in ("joblia", "stagiaires", "remoteok", "remotive", "weworkremotely"):
+    elif platform in ("joblia", "stagiaires", "remoteok", "remotive", "weworkremotely", "rekrute", "anapec"):
         return await extract_jobboard_contact(url)
     return None, None, None

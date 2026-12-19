@@ -16,6 +16,8 @@ from scrapers.stagiaires import StagiairesScraper
 from scrapers.remoteok import RemoteOKScraper
 from scrapers.remotive import RemotiveScraper
 from scrapers.weworkremotely import WeWorkRemotelyScraper
+from scrapers.rekrute import RekruteScraper
+from scrapers.anapec import AnapecScraper
 from notifications import notify_new_lead
 from utils.ranking import calculate_rank
 from utils.currency import convert_to_mad
@@ -67,4 +69,6 @@ def start_scheduler():
     scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[RemoteOKScraper, 60])
     scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[RemotiveScraper, 60])
     scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[WeWorkRemotelyScraper, 60])
+    scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[RekruteScraper, 60])
+    scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[AnapecScraper, 60])
     scheduler.start()
