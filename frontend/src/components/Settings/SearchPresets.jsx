@@ -11,6 +11,24 @@ const RECOMMENDED_PLATFORMS = {
   clients_excavator: 'Reddit,Craigslist,Mastodon,HackerNews',
 }
 
+function cleanTermsStr(str) {
+  const seen = new Set()
+  const out = []
+  for (const raw of (str || '').split(',')) {
+    const t = raw.trim().replace(/\s+/g, ' ')
+    if (!t) continue
+    const key = t.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(t)
+  }
+  return out.join(', ')
+}
+
+function termList(str) {
+  return (str || '').split(',').map(t => t.trim()).filter(Boolean)
+}
+
 const MODE_LABELS = {
   job_hunter: { label: 'Job Hunter', color: 'text-blue-600 bg-blue-50' },
   internship_scout: { label: 'Internship Scout', color: 'text-green-600 bg-green-50' },
@@ -20,7 +38,7 @@ const MODE_LABELS = {
 const BUILT_IN_PRESETS = {
   websites: {
     name: 'Website Development',
-    icon: "\uD83C\uDF10",
+    icon: 'fa-solid fa-globe',
     description: 'Find clients looking for website development services',
     mode: 'clients_excavator',
     keywords: {
@@ -31,7 +49,7 @@ const BUILT_IN_PRESETS = {
   },
   network_telecom_jobs: {
     name: 'Network & Telecom - Jobs',
-    icon: "\uD83D\uDCE1",
+    icon: 'fa-solid fa-tower-broadcast',
     description: 'Network and telecommunications engineering positions',
     mode: 'job_hunter',
     keywords: {
@@ -42,7 +60,7 @@ const BUILT_IN_PRESETS = {
   },
   network_telecom_internship: {
     name: 'Network & Telecom - Internships',
-    icon: "\uD83D\uDCE1",
+    icon: 'fa-solid fa-tower-broadcast',
     description: 'Network and telecommunications internships',
     mode: 'internship_scout',
     keywords: {
@@ -53,7 +71,7 @@ const BUILT_IN_PRESETS = {
   },
   cybersecurity_jobs: {
     name: 'Cybersecurity - Jobs',
-    icon: "\uD83D\uDD12",
+    icon: 'fa-solid fa-shield-halved',
     description: 'Cybersecurity engineering positions',
     mode: 'job_hunter',
     keywords: {
@@ -64,7 +82,7 @@ const BUILT_IN_PRESETS = {
   },
   cybersecurity_internship: {
     name: 'Cybersecurity - Internships',
-    icon: "\uD83D\uDD12",
+    icon: 'fa-solid fa-shield-halved',
     description: 'Cybersecurity engineering internships',
     mode: 'internship_scout',
     keywords: {
@@ -75,7 +93,7 @@ const BUILT_IN_PRESETS = {
   },
   high_ticket_agency: {
     name: 'High-Ticket Tech Agency',
-    icon: "\uD83D\uDC8E",
+    icon: 'fa-solid fa-gem',
     description: 'Target high-value, specialized agency contracts',
     mode: 'clients_excavator',
     keywords: {
@@ -86,7 +104,7 @@ const BUILT_IN_PRESETS = {
   },
   broad_freelance: {
     name: 'Broad Freelance Discovery',
-    icon: "\uD83D\uDE80",
+    icon: 'fa-solid fa-rocket',
     description: 'Cast a massive net for any tech-related needs',
     keywords: {
       search_terms: 'need help,hire,looking for,developer,designer,programmer,coder,website,app,tech,support',
@@ -116,7 +134,16 @@ export default function SearchPresets() {
   const [customMode, setCustomMode] = React.useState('')
   const [showBuilder, setShowBuilder] = React.useState(false)
   const [confirmPresetId, setConfirmPresetId] = React.useState(null)
+  const [confirmDeleteId, setConfirmDeleteId] = React.useState(null)
+  const [deleteUndo, setDeleteUndo] = React.useState(null)
+  const [deleteUndoSeconds, setDeleteUndoSeconds] = React.useState(5)
+  const [hiddenBuiltins, setHiddenBuiltins] = React.useState([])
   const [undoInfo, setUndoInfo] = React.useState(null)
+  const [isFork, setIsFork] = React.useState(false)
+  const [editorInitial, setEditorInitial] = React.useState('')
+  const [showDiscard, setShowDiscard] = React.useState(false)
+  const [presetsError, setPresetsError] = React.useState(false)
+  const [showBuiltins, setShowBuiltins] = React.useState(true)
 
   React.useEffect(() => {
     if (loading) return
@@ -124,9 +151,20 @@ export default function SearchPresets() {
     setActivePreset(active)
     const savedPresets = getValue('search_presets_list')
     if (savedPresets) {
-      try { setCustomPresets(JSON.parse(savedPresets)) } catch (e) {}
+      try { setCustomPresets(JSON.parse(savedPresets)) } catch (e) { setPresetsError(true) }
     }
+    const hiddenRaw = getValue('hidden_builtin_presets')
+    if (hiddenRaw) setHiddenBuiltins(hiddenRaw.split(',').map(s => s.trim()).filter(Boolean))
   }, [loading])
+
+  React.useEffect(() => {
+    if (!deleteUndo) return undefined
+    setDeleteUndoSeconds(5)
+    const timer = setInterval(() => {
+      setDeleteUndoSeconds(s => Math.max(0, s - 1))
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [deleteUndo])
 
   const loadPreset = (presetId) => {
     setActivePreset(presetId)
@@ -139,6 +177,7 @@ export default function SearchPresets() {
         search_platforms: getValue('search_platforms'),
         search_exclude: getValue('search_exclude'),
         search_mode: getValue('search_mode'),
+        search_presets_list: getValue('search_presets_list'),
       }
       const updates = {
         search_preset_active: presetId,
@@ -148,43 +187,77 @@ export default function SearchPresets() {
       }
       if (preset.mode) updates.search_mode = preset.mode
       Object.entries(updates).forEach(([k, v]) => setValue(k, v))
-      setUndoInfo({ label: preset.name, snapshot })
-      setTimeout(() => setUndoInfo(cur => (cur && cur.label === preset.name ? null : cur)), 20000)
+      const undoLabel = `Applied "${preset.name}"`
+      setUndoInfo({ label: undoLabel, snapshot })
+      setTimeout(() => setUndoInfo(cur => (cur && cur.label === undoLabel ? null : cur)), 20000)
       return updates
     }
     return {}
   }
 
   const openEditor = (preset = null, fork = false) => {
+    let name = ''
+    let keywords = ''
+    let platforms = ''
+    let exclude = ''
+    let mode = ''
     if (preset) {
       setEditingId(fork ? null : preset.id)
-      setPresetName(preset.name)
-      setCustomKeywords(preset.keywords.search_terms)
-      setCustomPlatforms(preset.keywords.platforms)
-      setCustomExclude(preset.keywords.exclude_terms)
-      setCustomMode(preset.mode || '')
+      // Editing the ACTIVE preset loads the live settings values, so tweaks
+      // made elsewhere (e.g. Get Leads page) are never silently discarded.
+      const isActiveEdit = !fork && preset.id === activePreset
+      name = fork ? `${preset.name} (copy)` : preset.name
+      keywords = cleanTermsStr(isActiveEdit ? getValue('search_keywords', preset.keywords.search_terms) : preset.keywords.search_terms)
+      platforms = isActiveEdit ? getValue('search_platforms', preset.keywords.platforms) : preset.keywords.platforms
+      exclude = cleanTermsStr(isActiveEdit ? getValue('search_exclude', preset.keywords.exclude_terms) : preset.keywords.exclude_terms)
+      mode = isActiveEdit ? (getValue('search_mode', preset.mode || '') || '') : (preset.mode || '')
     } else {
       setEditingId(null)
-      setPresetName('')
-      setCustomKeywords('')
-      setCustomPlatforms('')
-      setCustomExclude('')
-      setCustomMode('')
     }
+    setIsFork(!!fork)
+    setPresetName(name)
+    setCustomKeywords(keywords)
+    setCustomPlatforms(platforms)
+    setCustomExclude(exclude)
+    setCustomMode(mode)
+    setEditorInitial(JSON.stringify({ name, keywords, platforms, exclude, mode }))
+    setShowDiscard(false)
     setIsEditorOpen(true)
   }
 
+  const editorDirty = editorInitial !== '' && JSON.stringify({
+    name: presetName, keywords: customKeywords, platforms: customPlatforms,
+    exclude: customExclude, mode: customMode,
+  }) !== editorInitial
+
+  const requestCloseEditor = () => {
+    if (editorDirty) {
+      setShowDiscard(true)
+    } else {
+      setIsEditorOpen(false)
+    }
+  }
+
   const saveCustomPreset = () => {
+    const cleanKeywords = cleanTermsStr(customKeywords)
+    const excludeSet = new Set(termList(customExclude).map(t => t.toLowerCase()))
+    // Exclude wins on overlap (scrapers skip exclude hits) — drop those from include.
+    const finalKeywords = termList(cleanKeywords)
+      .filter(t => !excludeSet.has(t.toLowerCase()))
+      .join(', ')
+    const existing = editingId ? customPresets.find(p => p.id === editingId) : null
     const newPreset = {
       id: editingId || `custom_${Date.now()}`,
-      name: presetName || 'Untitled Preset',
-      icon: "\u2699\uFE0F",
-      description: 'User defined search configuration',
+      name: presetName.trim() || 'Untitled Preset',
+      icon: 'fa-solid fa-gear',
+      description: customMode ? `Custom preset · ${MODE_LABELS[customMode]?.label || customMode}` : 'Custom preset',
       mode: customMode || undefined,
+      createdAt: existing?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
       keywords: {
-        search_terms: customKeywords,
+        search_terms: finalKeywords,
         platforms: customPlatforms,
-        exclude_terms: customExclude
+        exclude_terms: cleanTermsStr(customExclude)
       }
     }
     let updatedPresets
@@ -193,28 +266,52 @@ export default function SearchPresets() {
     } else {
       updatedPresets = [...customPresets, newPreset]
     }
+    // Snapshot BEFORE saving so Undo can restore list + live settings exactly.
+    const snapshot = {
+      search_preset_active: getValue('search_preset_active'),
+      search_keywords: getValue('search_keywords'),
+      search_platforms: getValue('search_platforms'),
+      search_exclude: getValue('search_exclude'),
+      search_mode: getValue('search_mode'),
+      search_presets_list: getValue('search_presets_list'),
+    }
+    const previousListRaw = getValue('search_presets_list') || ''
     setCustomPresets(updatedPresets)
     const updates = {
       search_presets_list: JSON.stringify(updatedPresets),
-      search_preset_active: newPreset.id,
-      search_keywords: newPreset.keywords.search_terms,
-      search_platforms: newPreset.keywords.platforms,
-      search_exclude: newPreset.keywords.exclude_terms
+      search_presets_backup: previousListRaw,
+    }
+    const isNew = !editingId
+    const wasActive = !!editingId && editingId === activePreset
+    // New presets become active; editing the active preset applies live.
+    // Editing an inactive preset only updates the list — live settings stay.
+    if (isNew || wasActive) {
+      updates.search_preset_active = newPreset.id
+      updates.search_keywords = newPreset.keywords.search_terms
+      updates.search_platforms = newPreset.keywords.platforms
+      updates.search_exclude = newPreset.keywords.exclude_terms
+      updates.search_mode = customMode || ''
+      setActivePreset(newPreset.id)
     }
     saveAll(updates)
-    setActivePreset(newPreset.id)
+    const undoLabel = isNew ? `Created "${newPreset.name}"` : `Saved "${newPreset.name}"`
+    setUndoInfo({ label: undoLabel, snapshot })
+    setTimeout(() => setUndoInfo(cur => (cur && cur.label === undoLabel ? null : cur)), 20000)
+    setShowDiscard(false)
     setIsEditorOpen(false)
   }
 
   const undoApply = () => {
     if (!undoInfo) return
     saveAll(undoInfo.snapshot)
+    if (undoInfo.snapshot.search_presets_list) {
+      try { setCustomPresets(JSON.parse(undoInfo.snapshot.search_presets_list)) } catch (e) { /* keep current list */ }
+    }
     setActivePreset(undoInfo.snapshot.search_preset_active || 'websites')
     setUndoInfo(null)
   }
 
-  const applyPreset = (e, presetId) => {
-    e.stopPropagation()
+  const applyPreset = (presetId) => {
     if (confirmPresetId !== presetId) {
       setConfirmPresetId(presetId)
       setTimeout(() => setConfirmPresetId(cur => (cur === presetId ? null : cur)), 3000)
@@ -224,16 +321,118 @@ export default function SearchPresets() {
     loadPreset(presetId)
   }
 
-  const deletePreset = (e, presetId) => {
-    e.stopPropagation()
-    if (!window.confirm('Are you sure you want to delete this preset?')) return
-    const updatedPresets = customPresets.filter(p => p.id !== presetId)
-    setCustomPresets(updatedPresets)
-    const updates = { search_presets_list: JSON.stringify(updatedPresets) }
-    if (activePreset === presetId) {
-      Object.assign(updates, loadPreset('websites'))
+  const visibleBuiltinEntries = () => Object.entries(BUILT_IN_PRESETS)
+    .filter(([id]) => !hiddenBuiltins.includes(id))
+
+  const handleDeletePreset = (kind, presetId) => {
+    const isCustom = kind === 'custom'
+    const target = isCustom
+      ? customPresets.find(p => p.id === presetId)
+      : (BUILT_IN_PRESETS[presetId] ? { id: presetId, name: BUILT_IN_PRESETS[presetId].name } : null)
+    if (!target) return
+    if (confirmDeleteId !== presetId) {
+      setConfirmDeleteId(presetId)
+      setTimeout(() => setConfirmDeleteId(cur => (cur === presetId ? null : cur)), 4000)
+      return
+    }
+    setConfirmDeleteId(null)
+
+    const snapshot = {
+      search_preset_active: getValue('search_preset_active'),
+      search_keywords: getValue('search_keywords'),
+      search_platforms: getValue('search_platforms'),
+      search_exclude: getValue('search_exclude'),
+      search_mode: getValue('search_mode'),
+      search_presets_list: getValue('search_presets_list'),
+      hidden_builtin_presets: getValue('hidden_builtin_presets'),
+    }
+
+    // Position for the undo bar: directly below the row above the deleted one
+    // (null = bar goes at the top of its list).
+    let afterId = null
+    if (isCustom) {
+      const idx = customPresets.findIndex(p => p.id === presetId)
+      afterId = idx > 0 ? customPresets[idx - 1].id : null
+    } else {
+      const visible = visibleBuiltinEntries()
+      const idx = visible.findIndex(([id]) => id === presetId)
+      afterId = idx > 0 ? visible[idx - 1][0] : null
+    }
+
+    const updates = {}
+    if (isCustom) {
+      const updatedPresets = customPresets.filter(p => p.id !== presetId)
+      setCustomPresets(updatedPresets)
+      updates.search_presets_list = JSON.stringify(updatedPresets)
+      updates.search_presets_backup = snapshot.search_presets_list || ''
+      if (activePreset === presetId) {
+        const remainingBuiltins = visibleBuiltinEntries()
+        const fallbackCustom = updatedPresets[updatedPresets.length - 1]
+        const fallbackId = fallbackCustom
+          ? fallbackCustom.id
+          : (remainingBuiltins.some(([id]) => id === 'websites') ? 'websites' : (remainingBuiltins[0]?.[0] || null))
+        if (fallbackId) Object.assign(updates, loadPreset(fallbackId))
+      }
+    } else {
+      const newHidden = [...hiddenBuiltins, presetId]
+      setHiddenBuiltins(newHidden)
+      updates.hidden_builtin_presets = newHidden.join(',')
+      if (activePreset === presetId) {
+        const remainingBuiltins = visibleBuiltinEntries().filter(([id]) => id !== presetId)
+        const fallbackCustom = customPresets[customPresets.length - 1]
+        const fallbackId = fallbackCustom
+          ? fallbackCustom.id
+          : (remainingBuiltins.some(([id]) => id === 'websites') ? 'websites' : (remainingBuiltins[0]?.[0] || null))
+        if (fallbackId) {
+          Object.assign(updates, loadPreset(fallbackId))
+        } else {
+          updates.search_preset_active = ''
+          setActivePreset('')
+        }
+      }
     }
     saveAll(updates)
+
+    const undoEntry = { kind, name: target.name, afterId, snapshot, at: Date.now() }
+    setDeleteUndo(undoEntry)
+    setTimeout(() => setDeleteUndo(cur => (cur && cur.at === undoEntry.at ? null : cur)), 5000)
+  }
+
+  const undoDelete = () => {
+    if (!deleteUndo) return
+    const { snapshot, kind } = deleteUndo
+    saveAll(snapshot)
+    if (kind === 'custom' && snapshot.search_presets_list) {
+      try { setCustomPresets(JSON.parse(snapshot.search_presets_list)) } catch (e) { /* keep current list */ }
+    }
+    if (kind === 'builtin') {
+      setHiddenBuiltins((snapshot.hidden_builtin_presets || '').split(',').map(s => s.trim()).filter(Boolean))
+    }
+    setActivePreset(snapshot.search_preset_active || 'websites')
+    setDeleteUndo(null)
+  }
+
+  const renderDeleteUndoBar = () => (
+    <div className="w-full bg-orange-500 border-[3px] border-black shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] px-4 py-2.5 flex items-center justify-between gap-3">
+      <span className="text-white text-xs font-black uppercase tracking-wider">
+        <i className="fa-solid fa-trash-can mr-2"></i>Deleted “{deleteUndo.name}”
+        <span className="ml-2 bg-black text-white px-1.5 py-0.5 text-[10px]">{deleteUndoSeconds}s</span>
+      </span>
+      <button onClick={undoDelete} className="bg-white border-2 border-black text-gray-800 text-[11px] font-black uppercase tracking-wider px-3 py-1.5 hover:text-orange-600 shrink-0">
+        <i className="fa-solid fa-rotate-left mr-1.5"></i>Undo
+      </button>
+    </div>
+  )
+
+  const restoreBackup = () => {
+    const raw = getValue('search_presets_backup')
+    if (!raw) return
+    try {
+      const parsed = JSON.parse(raw)
+      setCustomPresets(parsed)
+      saveAll({ search_presets_list: raw })
+      setPresetsError(false)
+    } catch (e) { /* backup unreadable too — keep the error visible */ }
   }
 
   const allPlatforms = ['Reddit', 'Craigslist', 'Mastodon', 'Indeed', 'HackerNews', 'Google Alerts', 'LinkedIn', 'Lionbridge', 'Joblia', 'Stagiaires']
@@ -246,6 +445,17 @@ export default function SearchPresets() {
       setCustomPlatforms([...current, platform].join(','))
     }
   }
+
+  const editorKeywordCount = termList(customKeywords).length
+  const editorExcludeCount = termList(customExclude).length
+  const editorPlatformCount = termList(customPlatforms).length
+  const editorOverlapCount = (() => {
+    const inc = new Set(termList(customKeywords).map(t => t.toLowerCase()))
+    return termList(customExclude).filter(t => inc.has(t.toLowerCase())).length
+  })()
+  const isDuplicateName = !!presetName.trim() && customPresets.some(
+    p => p.id !== editingId && p.name.trim().toLowerCase() === presetName.trim().toLowerCase()
+  )
 
   const keywordPreview = (searchTerms) => {
     const terms = (searchTerms || '').split(',').map(t => t.trim()).filter(Boolean)
@@ -279,7 +489,9 @@ export default function SearchPresets() {
             ? 'bg-orange-50 shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] translate-x-[-1px] translate-y-[-1px]'
             : 'bg-white shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[-1px] hover:translate-y-[-1px]'
         }`}>
-        <span className="text-lg leading-none shrink-0">{preset.icon || "\u2699\uFE0F"}</span>
+        {(preset.icon && preset.icon.startsWith('fa-'))
+          ? <i className={`${preset.icon} text-orange-500 text-lg w-5 text-center shrink-0`}></i>
+          : <i className="fa-solid fa-gear text-orange-500 text-lg w-5 text-center shrink-0"></i>}
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <span className={`text-xs font-black uppercase tracking-wider truncate ${active ? 'text-orange-700' : 'text-gray-800'}`}>
@@ -293,19 +505,20 @@ export default function SearchPresets() {
           </div>
           <p className="text-[10px] font-bold text-gray-400 truncate mt-0.5">
             {keywordPreview(preset.keywords?.search_terms)} &nbsp;·&nbsp; {platformCount(preset.keywords?.platforms)}
+            {preset.updatedAt && <> &nbsp;·&nbsp; edited {new Date(preset.updatedAt).toLocaleDateString()}</>}
           </p>
         </div>
         <div className="flex gap-1 shrink-0">
           {!active && (confirmPresetId === id ? (
             <button
-              onClick={(e) => applyPreset(e, id)}
+              onClick={() => applyPreset(id)}
               className="bg-orange-500 border-[2px] border-black text-white font-black text-[10px] uppercase tracking-wider px-2.5 py-1 hover:bg-orange-600"
               title="Confirm: replaces your current keywords, platforms, exclude and mode">
               <i className="fa-solid fa-check mr-1"></i>Confirm?
             </button>
           ) : (
             <button
-              onClick={(e) => applyPreset(e, id)}
+              onClick={() => applyPreset(id)}
               className={`${actionBtn} hover:text-orange-500`}
               title="Apply this preset (replaces current keywords)">
               Apply
@@ -314,25 +527,65 @@ export default function SearchPresets() {
           {custom ? (
             <>
               <button
-                onClick={(e) => { e.stopPropagation(); openEditor(preset); }}
+                onClick={() => openEditor(preset)}
                 className={`${actionBtn} hover:text-orange-500`}
                 title="Edit preset">
                 <i className="fa-solid fa-pen-to-square"></i> Edit
               </button>
               <button
-                onClick={(e) => deletePreset(e, preset.id)}
-                className={`${actionBtn} hover:text-red-500`}
-                title="Delete preset">
-                <i className="fa-solid fa-trash-can"></i> Del
+                onClick={() => openEditor(preset, true)}
+                className={`${actionBtn} hover:text-orange-500`}
+                title="Duplicate as a new preset">
+                <i className="fa-solid fa-copy"></i> Copy
               </button>
+              {confirmDeleteId === preset.id ? (
+                <button
+                  onClick={() => handleDeletePreset('custom', preset.id)}
+                  className="bg-red-500 border-[2px] border-black text-white font-black text-[10px] uppercase tracking-wider px-2.5 py-1 hover:bg-red-600"
+                  title={active
+                    ? `Delete "${preset.name}"? It is active — another preset will be applied instead. 5s undo below.`
+                    : `Delete "${preset.name}"? 5s undo below.`}>
+                  <i className="fa-solid fa-trash-can mr-1"></i>Confirm?
+                </button>
+              ) : (
+                <button
+                  onClick={() => handleDeletePreset('custom', preset.id)}
+                  className={`${actionBtn} hover:text-red-500`}
+                  title={active
+                    ? `Delete "${preset.name}" (active — another preset will be applied)`
+                    : `Delete "${preset.name}"`}>
+                  <i className="fa-solid fa-trash-can"></i> Del
+                </button>
+              )}
             </>
           ) : (
-            <button
-              onClick={(e) => { e.stopPropagation(); openEditor({ ...preset, id, mode: preset.mode || '' }, true); }}
-              className={`${actionBtn} hover:text-orange-500`}
-              title="Fork as custom preset">
-              <i className="fa-solid fa-code-fork"></i> Fork
-            </button>
+            <>
+              <button
+                onClick={() => openEditor({ ...preset, id, mode: preset.mode || '' }, true)}
+                className={`${actionBtn} hover:text-orange-500`}
+                title="Fork as custom preset">
+                <i className="fa-solid fa-code-fork"></i> Fork
+              </button>
+              {confirmDeleteId === id ? (
+                <button
+                  onClick={() => handleDeletePreset('builtin', id)}
+                  className="bg-red-500 border-[2px] border-black text-white font-black text-[10px] uppercase tracking-wider px-2.5 py-1 hover:bg-red-600"
+                  title={active
+                    ? `Delete built-in "${preset.name}"? It is active — another preset will be applied instead. 5s undo below.`
+                    : `Delete built-in "${preset.name}"? 5s undo below.`}>
+                  <i className="fa-solid fa-trash-can mr-1"></i>Confirm?
+                </button>
+              ) : (
+                <button
+                  onClick={() => handleDeletePreset('builtin', id)}
+                  className={`${actionBtn} hover:text-red-500`}
+                  title={active
+                    ? `Delete built-in "${preset.name}" (active — another preset will be applied)`
+                    : `Delete built-in "${preset.name}"`}>
+                  <i className="fa-solid fa-trash-can"></i> Del
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -362,10 +615,27 @@ export default function SearchPresets() {
         </div>
       </div>
       <div className="p-6 space-y-6">
+        {presetsError && (
+          <div className="bg-red-50 border-[3px] border-black shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+            <span className="text-red-700 text-xs font-black uppercase tracking-wider">
+              <i className="fa-solid fa-triangle-exclamation mr-2"></i>Saved presets could not be read. They are not deleted yet.
+            </span>
+            <span className="flex gap-2">
+              {getValue('search_presets_backup') && (
+                <button onClick={restoreBackup} className="bg-white border-2 border-black text-gray-800 text-[11px] font-black uppercase tracking-wider px-3 py-1.5 hover:text-orange-600">
+                  <i className="fa-solid fa-box-archive mr-1.5"></i>Restore backup
+                </button>
+              )}
+              <button onClick={() => setPresetsError(false)} className="bg-white border-2 border-black text-gray-800 text-[11px] font-black uppercase tracking-wider px-3 py-1.5 hover:text-red-500">
+                Dismiss
+              </button>
+            </span>
+          </div>
+        )}
         {undoInfo && (
           <div className="bg-orange-500 border-[3px] border-black shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] px-4 py-2.5 flex items-center justify-between gap-3">
             <span className="text-white text-xs font-black uppercase tracking-wider">
-              <i className="fa-solid fa-check mr-2"></i>Applied “{undoInfo.label}”
+              <i className="fa-solid fa-check mr-2"></i>{undoInfo.label}
             </span>
             <button onClick={undoApply} className="bg-white border-2 border-black text-gray-800 text-[11px] font-black uppercase tracking-wider px-3 py-1.5 hover:text-orange-600">
               <i className="fa-solid fa-rotate-left mr-1.5"></i>Undo
@@ -373,10 +643,46 @@ export default function SearchPresets() {
           </div>
         )}
         {/* Preset rows (built-in + custom, compact) */}
-        <div className="space-y-2">
-          {Object.entries(BUILT_IN_PRESETS).map(([id, preset]) => renderPresetRow(preset, id, false))}
-          {customPresets.map((preset) => renderPresetRow(preset, preset.id, true))}
+        <div>
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[10px] font-black uppercase tracking-widest text-gray-500">
+              Built-in presets <span className="text-gray-400">({hiddenBuiltins.length ? `${visibleBuiltinEntries().length}/${Object.keys(BUILT_IN_PRESETS).length}` : Object.keys(BUILT_IN_PRESETS).length})</span>
+            </span>
+            <button onClick={() => setShowBuiltins(v => !v)} className="text-[10px] font-black uppercase tracking-widest text-gray-500 hover:text-orange-600 flex items-center gap-1.5">
+              <i className={`fa-solid ${showBuiltins ? 'fa-chevron-up' : 'fa-chevron-down'}`}></i> {showBuiltins ? 'Hide' : 'Show'}
+            </button>
+          </div>
+          {showBuiltins && (
+            <div className="space-y-2">
+              {deleteUndo && deleteUndo.kind === 'builtin' && deleteUndo.afterId === null && renderDeleteUndoBar()}
+              {visibleBuiltinEntries().map(([id, preset]) => (
+                <React.Fragment key={id}>
+                  {renderPresetRow(preset, id, false)}
+                  {deleteUndo && deleteUndo.kind === 'builtin' && deleteUndo.afterId === id && renderDeleteUndoBar()}
+                </React.Fragment>
+              ))}
+            </div>
+          )}
+          {!showBuiltins && deleteUndo && deleteUndo.kind === 'builtin' && renderDeleteUndoBar()}
         </div>
+        {(customPresets.length > 0 || (deleteUndo && deleteUndo.kind === 'custom')) && (
+          <div>
+            <div className="mb-2">
+              <span className="text-[10px] font-black uppercase tracking-widest text-gray-500">
+                Your presets <span className="text-gray-400">({customPresets.length})</span>
+              </span>
+            </div>
+            <div className="space-y-2">
+              {deleteUndo && deleteUndo.kind === 'custom' && deleteUndo.afterId === null && renderDeleteUndoBar()}
+              {customPresets.map((preset) => (
+                <React.Fragment key={preset.id}>
+                  {renderPresetRow(preset, preset.id, true)}
+                  {deleteUndo && deleteUndo.kind === 'custom' && deleteUndo.afterId === preset.id && renderDeleteUndoBar()}
+                </React.Fragment>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Auto-Apply Config */}
         <div className="border-[3px] border-black bg-white">
@@ -499,9 +805,9 @@ export default function SearchPresets() {
           <div className="bg-white border-[4px] border-black shadow-[8px_8px_0px_0px_rgba(0,0,0,1)] w-full max-w-lg">
             <div className="flex items-center justify-between px-6 py-4 border-b-[3px] border-black bg-[#f5f0eb]">
               <h3 className="text-sm font-black uppercase tracking-wider text-gray-800">
-                {editingId ? 'Edit Preset' : 'Create Preset'}
+                {isFork ? 'Fork Preset' : (editingId ? 'Edit Preset' : 'Create Preset')}
               </h3>
-              <button onClick={() => setIsEditorOpen(false)}
+              <button onClick={requestCloseEditor}
                 className="w-8 h-8 bg-white border-[3px] border-black flex items-center justify-center text-gray-600 font-black hover:text-orange-500 transition-all">
                 <i className="fa-solid fa-xmark"></i>
               </button>
@@ -514,6 +820,11 @@ export default function SearchPresets() {
                   placeholder="e.g. My Custom Search"
                   value={presetName}
                   onChange={e => setPresetName(e.target.value)} />
+                {isDuplicateName && (
+                  <p className="text-[10px] font-bold text-red-600 mt-1.5">
+                    <i className="fa-solid fa-triangle-exclamation mr-1"></i>Another preset already uses this name — saving will create two presets with the same name.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">Search Mode</label>
@@ -538,6 +849,16 @@ export default function SearchPresets() {
                 </div>
                 <KeywordChips value={customKeywords} onChange={setCustomKeywords} placeholder="network intern, stage reseau, PFE telecom..." />
                 <p className="text-[10px] font-bold text-gray-400 mt-1.5">Type a term, press Enter. Aim for 50+ variants (FR + EN, abbreviations, word order) — or let AI build them.</p>
+                {editorKeywordCount > 0 && editorKeywordCount < 50 && (
+                  <p className="text-[10px] font-bold text-orange-600 mt-1">
+                    <i className="fa-solid fa-triangle-exclamation mr-1"></i>Only {editorKeywordCount} terms — offers written differently will be missed. 50+ recommended.
+                  </p>
+                )}
+                {editorOverlapCount > 0 && (
+                  <p className="text-[10px] font-bold text-red-600 mt-1">
+                    <i className="fa-solid fa-triangle-exclamation mr-1"></i>{editorOverlapCount} term{editorOverlapCount === 1 ? '' : 's'} in both include and exclude. Exclude wins — they will be removed from keywords on save.
+                  </p>
+                )}
               </div>
               <div>
                 <div className="flex items-center justify-between mb-1.5">
@@ -565,6 +886,11 @@ export default function SearchPresets() {
                     )
                   })}
                 </div>
+                {editorPlatformCount === 0 && (
+                  <p className="text-[10px] font-bold text-red-600 mt-1.5">
+                    <i className="fa-solid fa-triangle-exclamation mr-1"></i>Pick at least one platform — otherwise this preset can never find anything.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">Exclude Terms (optional)</label>
@@ -572,12 +898,27 @@ export default function SearchPresets() {
                 <p className="text-[10px] font-bold text-gray-400 mt-1.5">Any offer containing one of these is skipped.</p>
               </div>
             </div>
+            {showDiscard && (
+              <div className="px-6 py-3 border-t-[3px] border-black bg-red-50 flex items-center justify-between gap-3 flex-wrap">
+                <span className="text-red-700 text-xs font-black uppercase tracking-wider">
+                  <i className="fa-solid fa-triangle-exclamation mr-2"></i>Discard unsaved changes?
+                </span>
+                <span className="flex gap-2">
+                  <button onClick={() => setShowDiscard(false)} className="bg-white border-2 border-black text-gray-800 text-[11px] font-black uppercase tracking-wider px-3 py-1.5 hover:text-orange-600">
+                    Keep editing
+                  </button>
+                  <button onClick={() => { setShowDiscard(false); setIsEditorOpen(false) }} className="bg-red-500 border-2 border-black text-white text-[11px] font-black uppercase tracking-wider px-3 py-1.5 hover:bg-red-600">
+                    Discard
+                  </button>
+                </span>
+              </div>
+            )}
             <div className="px-6 py-4 border-t-[3px] border-black bg-[#f5f0eb] flex justify-end gap-3">
-              <button onClick={() => setIsEditorOpen(false)}
+              <button onClick={requestCloseEditor}
                 className="bg-white border-[3px] border-black text-gray-600 font-black text-xs uppercase tracking-wider px-5 py-2.5 shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[-1px] hover:translate-y-[-1px] transition-all">
                 Cancel
               </button>
-              <button onClick={saveCustomPreset} disabled={saving || !presetName.trim() || !customKeywords.trim()}
+              <button onClick={saveCustomPreset} disabled={saving || !presetName.trim() || !customKeywords.trim() || editorPlatformCount === 0}
                 className="bg-orange-500 border-[3px] border-black text-white font-black text-xs uppercase tracking-wider px-6 py-2.5 shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] hover:shadow-[5px_5px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[-1px] hover:translate-y-[-1px] transition-all disabled:opacity-50">
                 {saving ? 'Saving...' : (editingId ? 'Update' : 'Save')}
               </button>
