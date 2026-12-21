@@ -167,6 +167,22 @@ export const BULK_EMAIL_PRESETS = [
 // the user to fill with their own real numbers.
 export const LARPER_PRESETS = [
   {
+    id: 'larper-network-telecom', tier: 'larper', layout: 'network', name: 'Network Op Center', icon: 'fa-network-wired', industry: 'Network & Telecom',
+    defaults: { primary: '#0b1220', accent: '#22d3ee', bg: '#eff6ff', spacing: 'normal', headerStyle: 'band', buttonStyle: 'solid' },
+    starter: {
+      subject: '{{sender_name}} — {{field}} @ {{company_name}}',
+      headline: '{{field}} · {{company_name}}',
+      intro: 'Bonjour {{person_name}},',
+      body: 'Étudiant en dernière année d’ingénierie réseau et télécommunications, je candidate pour un stage de fin d’études chez {{company_name}}.\n\nAdministration, automatisation et supervision d’infrastructures : je souhaite mettre mes compétences réseau au service de vos équipes à {{city}}.',
+      cta_text: 'Découvrir mon portfolio',
+      cta_link: '{{portfolio_url}}',
+      stats: [],
+      skills: '',
+      highlight_title: '',
+      highlight_text: '',
+    },
+  },
+  {
     id: 'larper-hero', tier: 'larper', layout: 'hero', name: 'Portfolio Hero', icon: 'fa-fire', industry: 'Telecom & Networks',
     defaults: { primary: '#0f2a44', accent: '#38bdf8', bg: '#dbeafe', spacing: 'normal', headerStyle: 'band', buttonStyle: 'solid' },
     starter: {
@@ -495,6 +511,70 @@ export function buildLarperHtml({ preset, design, sections, values = null }) {
     return shell(inner, 'background:#ffffff;border:1px solid #e5e5e5;')
   }
 
+  if (layout === 'network') {
+    const mono = "font-family:'Courier New',Courier,monospace;"
+    const rings =
+      `<table role="presentation" align="center" cellpadding="0" cellspacing="0"><tr><td align="center" style="width:118px;height:118px;border:2px solid ${d.accent};border-radius:50%;">` +
+      `<table role="presentation" align="center" cellpadding="0" cellspacing="0"><tr><td align="center" style="width:78px;height:78px;border:2px solid ${d.accent};border-radius:50%;">` +
+      `<table role="presentation" align="center" cellpadding="0" cellspacing="0"><tr><td style="width:36px;height:36px;border-radius:50%;background:${d.accent};">&nbsp;</td></tr></table>` +
+      `</td></tr></table></td></tr></table>`
+    const hero = d.showHeader ? (
+      `<tr><td align="center" style="background:${d.primary};padding:36px 32px 26px 32px;">${rings}`
+      + `<div style="font-size:11px;font-weight:bold;letter-spacing:3px;color:${d.accent};text-transform:uppercase;margin-top:18px;">${esc(industry)}</div>`
+      + `<div style="font-size:40px;font-weight:bold;color:#ffffff;line-height:1.1;margin-top:6px;">${RT('{{sender_name}}')}</div>`
+      + ((sections.headline || '').trim() ? `<div style="font-size:18px;font-weight:bold;color:${d.accent};margin-top:8px;">${RT(sections.headline)}</div>` : '')
+      + `<div style="margin-top:14px;">${paras(sections.intro, 'font-size:15px;line-height:1.65;color:#dbeafe;text-align:center;')}</div>`
+      + `</td></tr>`
+    ) : ''
+
+    const topologyLines = [
+      '        ┌──────────────┐',
+      '        │     CORE     │',
+      '        └──────┬───────┘',
+      '               │',
+      '        ┌──────┴───────┐',
+      '   ┌────┴───┐    ┌───┴────┐',
+      '   │ EDGE-A │    │ EDGE-B │',
+      '   └────────┘    └────────┘',
+      '     LAN · WAN · 5G · FTTH',
+    ]
+    const topology =
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:18px 0;"><tr><td style="background:#f8fafc;border:1px solid ${d.accent};padding:20px 18px;">`
+      + `<div style="${mono}font-size:13px;font-weight:bold;color:${d.primary};margin-bottom:8px;">$ show topology</div>`
+      + `<div style="${mono}font-size:13px;line-height:1.5;color:${d.primary};white-space:pre;">${topologyLines.map(l => RT(l)).join('<br/>')}</div>`
+      + `<div style="${mono}font-size:12px;color:${d.accent};margin-top:12px;">$ traceroute {{company_name}}</div>`
+      + `<div style="${mono}font-size:12px;color:#64748b;">1 hop · {{city}} · delivered</div>`
+      + `</td></tr></table>`
+
+    const journeyNodes = ['SOURCE', 'ROUTER', 'CORE', 'DESTINATION']
+    const journey =
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:6px 0 18px 0;"><tr>` +
+      journeyNodes.map((n, i) => {
+        const last = i === journeyNodes.length - 1
+        const cell = last
+          ? `<td align="center" style="background:${d.accent};border-radius:8px;padding:10px 6px;font-size:12px;font-weight:bold;color:#ffffff;letter-spacing:1px;">${n}</td>`
+          : `<td align="center" style="border:2px solid ${d.primary};border-radius:8px;padding:10px 6px;font-size:12px;font-weight:bold;color:${d.primary};letter-spacing:1px;">${n}</td>`
+        const arrow = last ? '' : `<td align="center" style="width:30px;font-size:18px;font-weight:bold;color:${d.accent};">→</td>`
+        return cell + arrow
+      }).join('') +
+      `</tr></table>`
+
+    const statsRow = stats.length
+      ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 16px 0;"><tr>` +
+        stats.map(s => `<td align="center" style="background:#f0f9ff;border:1px solid #bae6fd;padding:16px 8px;"><div style="font-size:28px;font-weight:bold;color:${d.primary};line-height:1;">${RT(s.value)}</div><div style="font-size:10px;font-weight:bold;color:${d.accent};text-transform:uppercase;letter-spacing:1px;margin-top:4px;">${RT(s.label)}</div></td>`).join('') +
+        `</tr></table>` : ''
+
+    const inner =
+      hero
+      + `<tr><td style="padding:${pad}px 32px;">${topology}${journey}${statsRow}`
+      + paras(sections.body, 'font-size:15px;line-height:1.65;color:#222222;')
+      + pills(false) + highlight(false) + ctaBlock(false)
+      + `</td></tr>`
+      + (d.showFooter
+        ? `<tr><td style="background:${d.primary};padding:16px 28px;font-size:12px;color:#94a3b8;">${RT('{{sender_name}}')} · ${RT('{{sender_email}}')} · ${RT('{{year}}')}</td></tr>` : '')
+    return shell(inner, `background:#ffffff;border:1px solid #bae6fd;`)
+  }
+
   // layout === 'hero' (default)
   const statsRow = stats.length
     ? `<tr><td colspan="3" style="border-top:1px solid ${d.accent};padding-top:16px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>` +
@@ -509,6 +589,48 @@ export function buildLarperHtml({ preset, design, sections, values = null }) {
     + `<tr><td style="padding:${pad}px 32px;">${paras(sections.body, 'font-size:15px;line-height:1.65;color:#222222;')}${pills(false)}${highlight(false)}${ctaBlock(false)}</td></tr>`
     + footer(false)
   return shell(inner, 'background:#ffffff;border:1px solid #e5e5e5;')
+}
+
+// Extract a usable palette from arbitrary user HTML: most frequent saturated
+// colors become primary/accent (near-whites/grays excluded), the most frequent
+// light color becomes the page background. Deterministic, no AI cost.
+export function extractColorsFromHtml(html) {
+  const counts = new Map()
+  const raw = String(html || '').toLowerCase().match(/#(?:[0-9a-f]{6}|[0-9a-f]{3})\b/g) || []
+  for (let c of raw) {
+    if (c.length === 4) c = '#' + c[1] + c[1] + c[2] + c[2] + c[3] + c[3]
+    counts.set(c, (counts.get(c) || 0) + 1)
+  }
+  const rgb = (hex) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]
+  const saturation = (hex) => {
+    const [r, g, b] = rgb(hex).map(v => v / 255)
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b)
+    if (mx === mn) return 0
+    return (mx - mn) / (1 - Math.abs(2 * ((mx + mn) / 2) - 1))
+  }
+  const hue = (hex) => {
+    const [r, g, b] = rgb(hex).map(v => v / 255)
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b)
+    if (mx === mn) return 0
+    let h = 0
+    if (mx === r) h = ((g - b) / (mx - mn)) % 6
+    else if (mx === g) h = (b - r) / (mx - mn) + 2
+    else h = (r - g) / (mx - mn) + 4
+    h *= 60
+    return h < 0 ? h + 360 : h
+  }
+  const isNearWhite = (hex) => rgb(hex).every(v => v > 240)
+  const isGrayish = (hex) => { const [r, g, b] = rgb(hex); return Math.max(r, g, b) - Math.min(r, g, b) < 18 }
+  const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c)
+  const saturated = sorted.filter(c => !isNearWhite(c) && !isGrayish(c) && saturation(c) >= 0.22)
+  const primary = saturated[0] || '#111827'
+  const accent = saturated.find(c => c !== primary && Math.abs(hue(c) - hue(primary)) > 24)
+    || saturated.find(c => c !== primary) || '#f97316'
+  const bg = sorted.find(c => {
+    const [r, g, b] = rgb(c)
+    return (r + g + b) / 3 > 225
+  }) || '#ffffff'
+  return { primary, accent, bg }
 }
 
 export function sectionsToPlainText(sections, senderNameToken = '{{sender_name}}') {

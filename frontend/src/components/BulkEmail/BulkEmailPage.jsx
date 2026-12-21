@@ -7,6 +7,7 @@ import VariableInserter from './VariableInserter'
 import {
   BULK_EMAIL_PRESETS, LARPER_PRESETS, SPACING_OPTIONS, HEADER_STYLES, BUTTON_STYLES,
   defaultDesign, buildDesignedHtml, buildLarperHtml, sectionsToPlainText, substituteTokens,
+  extractColorsFromHtml,
 } from '../../data/bulkEmailPresets'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -182,6 +183,8 @@ export default function BulkEmailPage() {
   const [dragOver, setDragOver] = React.useState(false)
 
   const [customVars, setCustomVars] = React.useState([])
+  const [customPresets, setCustomPresets] = React.useState([])
+  const [customPresetName, setCustomPresetName] = React.useState('')
   const [fallbacks, setFallbacks] = React.useState({})
   const [attachments, setAttachments] = React.useState([]) // [{id,name,size,type,base64}]
   const attachInputRef = React.useRef(null)
@@ -284,6 +287,12 @@ export default function BulkEmailPage() {
         if (Array.isArray(parsed)) setCustomVars(parsed)
       } catch (e) { /* keep empty */ }
     }).catch(() => {})
+    api.get('/settings/bulk_custom_presets').then(r => {
+      try {
+        const parsed = JSON.parse(r.data?.value || '[]')
+        if (Array.isArray(parsed)) setCustomPresets(parsed.filter(p => p && p.customHtml))
+      } catch (e) { /* keep empty */ }
+    }).catch(() => {})
     api.get(`/settings/${FALLBACK_SETTING_KEY}`).then(r => {
       try {
         const parsed = JSON.parse(r.data?.value || '{}')
@@ -313,6 +322,94 @@ export default function BulkEmailPage() {
     toast.success(`Variable {{${v.key}}} saved`)
   }
   const deleteCustomVar = (key) => persistCustomVars(customVars.filter(c => c.key !== key))
+
+  const persistCustomPresets = (list) => {
+    setCustomPresets(list)
+    api.post('/settings/bulk-update', { settings: { bulk_custom_presets: JSON.stringify(list) } }).catch(() => {})
+  }
+
+  const selectCustomPreset = (p) => {
+    setPresetId(p.id)
+    setMode('html')
+    setCustomHtml(p.customHtml || '')
+    setDesign({ ...defaultDesign(p), showHeader: true, showCta: true, showFooter: true })
+    toast.success(`Preset "${p.name}" loaded into the HTML editor`)
+  }
+
+  const deleteCustomPreset = (id) => {
+    persistCustomPresets(customPresets.filter(p => p.id !== id))
+    if (presetId === id) setPresetId(BULK_EMAIL_PRESETS[0].id)
+    toast.success('Preset deleted')
+  }
+
+  const saveCustomPresetFromHtml = () => {
+    const name = customPresetName.trim()
+    if (!name) { toast.error('Give your preset a name first.'); return }
+    if (!customHtml.trim()) { toast.error('Write or paste your HTML first, then save it as a preset.'); return }
+    const colors = extractColorsFromHtml(customHtml)
+    const newPreset = {
+      id: `custom_${Date.now()}`,
+      name,
+      tier: 'custom',
+      layout: 'custom',
+      icon: 'fa-code',
+      industry: 'My design',
+      customHtml,
+      defaults: { primary: colors.primary, accent: colors.accent, bg: colors.bg, spacing: 'normal', headerStyle: 'band', buttonStyle: 'solid' },
+      starter: {
+        subject: '', intro: '', body: '', cta_text: '', cta_link: '{{portfolio_url}}',
+        headline: '', stats: [], skills: '', highlight_title: '', highlight_text: '',
+      },
+    }
+    persistCustomPresets([...customPresets, newPreset])
+    setPresetId(newPreset.id)
+    setCustomPresetName('')
+    toast.success(`Preset "${name}" saved — colors extracted: main ${colors.primary}, accent ${colors.accent}`)
+  }
+
+  const renderMyPresets = () => {
+    if (!customPresets.length) return null
+    return (
+      <div>
+        <p className="text-[10px] font-black uppercase tracking-widest text-gray-500 mb-2 flex items-center gap-2">
+          <i className="fa-solid fa-bookmark text-orange-500"></i>
+          My presets — your saved HTML designs
+        </p>
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5">
+          {customPresets.map(p => (
+            <div
+              key={p.id}
+              className={`relative text-left border-[3px] border-black p-3 transition-all bg-white shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] ${presetId === p.id ? 'bg-orange-50 shadow-[3px_3px_0px_0px_rgba(0,0,0,1)]' : ''}`}
+            >
+              <button type="button" onClick={() => selectCustomPreset(p)} className="w-full text-left">
+                <div className="flex items-center gap-2 mb-1.5 pr-5">
+                  <span className="w-7 h-7 border-2 border-black flex items-center justify-center shrink-0" style={{ background: p.defaults.primary }}>
+                    <i className="fa-solid fa-code text-white text-[11px]"></i>
+                  </span>
+                  <span className="text-xs font-black text-gray-900 leading-tight truncate">{p.name}</span>
+                  {presetId === p.id && <i className="fa-solid fa-check text-orange-500 ml-auto shrink-0"></i>}
+                </div>
+                <p className="text-[10px] font-bold text-gray-400 leading-tight">Custom HTML design</p>
+                <div className="flex gap-1 mt-2">
+                  {[p.defaults.primary, p.defaults.accent, p.defaults.bg].map((c, i) => (
+                    <span key={i} className="w-4 h-4 border-2 border-black" style={{ background: c }}></span>
+                  ))}
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => deleteCustomPreset(p.id)}
+                className="absolute top-2 right-2 text-gray-300 hover:text-red-500 px-1 py-0.5"
+                title={`Delete preset ${p.name}`}
+              >
+                <i className="fa-solid fa-trash-can text-[11px]"></i>
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    )
+  }
 
   const effectiveFallback = (key) => {
     const userVal = String(fallbacks[key] || '').trim()
@@ -585,7 +682,7 @@ export default function BulkEmailPage() {
     }
   }, [sampleRecipient, customDefaults, senderInfo, ready])
 
-  const ALL_PRESETS = [...BULK_EMAIL_PRESETS, ...LARPER_PRESETS]
+  const ALL_PRESETS = [...BULK_EMAIL_PRESETS, ...LARPER_PRESETS, ...customPresets]
   const preset = ALL_PRESETS.find(p => p.id === presetId) || BULK_EMAIL_PRESETS[0]
   const isLarper = preset.tier === 'larper'
 
@@ -606,6 +703,7 @@ export default function BulkEmailPage() {
 
   const effectiveHtml = () => {
     if (mode === 'designed') {
+      if (preset.customHtml) return preset.customHtml
       return isLarper
         ? buildLarperHtml({ preset, design, sections, values: null })
         : buildDesignedHtml({ design, sections, industry: preset.industry, values: null })
@@ -710,6 +808,11 @@ export default function BulkEmailPage() {
 
   const selectMode = (m) => {
     setMode(m)
+    if (m === 'designed' && preset.customHtml) {
+      // Custom HTML presets live in HTML mode; back in Designed, pick the tier's first preset.
+      applyPreset(presetTier === 'larper' ? LARPER_PRESETS[0] : BULK_EMAIL_PRESETS[0], false)
+      return
+    }
     if (m === 'designed' && !sections.intro && !sections.body) {
       const p = preset
       setSections(starterSections(p))
@@ -1368,6 +1471,8 @@ export default function BulkEmailPage() {
               </div>
             </div>
 
+            {renderMyPresets()}
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <div className="space-y-4">
                 <div className="grid grid-cols-3 gap-3">
@@ -1514,6 +1619,30 @@ export default function BulkEmailPage() {
               <i className="fa-solid fa-triangle-exclamation text-orange-500"></i>
               Sent exactly as written (variables filled in per recipient). A plain-text version is built automatically from your HTML — check the preview.
             </p>
+            <div className="border-[3px] border-black bg-[#f5f0eb] px-3.5 py-3 flex flex-col sm:flex-row sm:items-center gap-2.5">
+              <i className="fa-solid fa-floppy-disk text-orange-500 text-base shrink-0"></i>
+              <input
+                type="text"
+                value={customPresetName}
+                onChange={(e) => setCustomPresetName(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); saveCustomPresetFromHtml() } }}
+                placeholder="Name this design — e.g. Mon design resto"
+                className="flex-1 min-w-0 bg-white border-2 border-black px-3 py-2 text-xs font-bold outline-none"
+              />
+              <button
+                type="button"
+                onClick={saveCustomPresetFromHtml}
+                disabled={!customHtml.trim() || !customPresetName.trim()}
+                className="bg-orange-500 text-white border-2 border-black text-[11px] font-black uppercase tracking-wider px-4 py-2 shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:shadow-none hover:translate-x-[1px] hover:translate-y-[1px] transition-all disabled:opacity-50 shrink-0 flex items-center gap-1.5"
+              >
+                <i className="fa-solid fa-bookmark"></i>Save as preset
+              </button>
+            </div>
+            <p className="text-[11px] font-bold text-gray-400 -mt-1">
+              <i className="fa-solid fa-palette text-orange-500 mr-1"></i>
+              Main and accent colors are extracted automatically from your HTML. Saved presets appear below and stay available for your next campaigns.
+            </p>
+            {renderMyPresets()}
             <div>
               <p className="text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1.5 flex items-center gap-2">
                 <i className="fa-solid fa-eye text-orange-500"></i>Live preview {sampleRecipient && <>— as {sampleRecipient.email} will see it</>}
