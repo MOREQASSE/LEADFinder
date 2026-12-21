@@ -159,6 +159,113 @@ export const BULK_EMAIL_PRESETS = [
   },
 ]
 
+// ── L darker tier: "Larper" presets ──────────────────────────────────────
+// Portfolio-style spectacle layouts (hero typography, stats strips, skill
+// pills, highlight cards) built from email-safe tables. Same sections data
+// as Basic plus optional headline/stats/skills/highlight fields. Starter
+// copy contains NO invented facts — stats and highlights start empty for
+// the user to fill with their own real numbers.
+export const LARPER_PRESETS = [
+  {
+    id: 'larper-hero', tier: 'larper', layout: 'hero', name: 'Portfolio Hero', icon: 'fa-fire', industry: 'Telecom & Networks',
+    defaults: { primary: '#0f2a44', accent: '#38bdf8', bg: '#dbeafe', spacing: 'normal', headerStyle: 'band', buttonStyle: 'solid' },
+    starter: {
+      subject: '{{sender_name}} — {{field}} — {{company_name}}',
+      headline: '{{field}} · {{company_name}}',
+      intro: 'Bonjour {{person_name}},',
+      body: 'Étudiant en dernière année d\'ingénierie réseau et télécommunications, je me permets de vous adresser ma candidature pour un stage de fin d\'études au sein de {{company_name}}.\n\nMon parcours associe formation technique et projets concrets — automatisation, administration systèmes et réseaux, supervision. Je serais honoré de mettre ces compétences au service de vos équipes à {{city}}.',
+      cta_text: 'Découvrir mon portfolio',
+      cta_link: '{{portfolio_url}}',
+      stats: [],
+      skills: '',
+      highlight_title: '',
+      highlight_text: '',
+    },
+  },
+  {
+    id: 'larper-editorial', tier: 'larper', layout: 'editorial', name: 'Editorial Magazine', icon: 'fa-newspaper', industry: 'General / Professional',
+    defaults: { primary: '#1c1917', accent: '#b45309', bg: '#faf7f2', spacing: 'air', headerStyle: 'centered', buttonStyle: 'outline' },
+    starter: {
+      subject: '{{sender_name}} — {{field}}',
+      headline: '{{field}} à {{city}}',
+      intro: 'Bonjour {{person_name}}, je suis {{sender_name}}.',
+      body: 'Je vous adresse ma candidature pour {{company_name}}. Mon parcours en {{domain}} m\'a donné le goût du travail rigoureux et bien fait, au service d\'équipes exigeantes.\n\nJe serais ravi de vous rencontrer pour vous en parler de vive voix.',
+      cta_text: 'Lire mon parcours',
+      cta_link: '{{portfolio_url}}',
+      stats: [],
+      skills: '',
+      highlight_title: '',
+      highlight_text: '',
+    },
+  },
+  {
+    id: 'larper-terminal', tier: 'larper', layout: 'terminal', name: 'Terminal Developer', icon: 'fa-terminal', industry: 'Software & Systems',
+    defaults: { primary: '#111827', accent: '#34d399', bg: '#030712', spacing: 'compact', headerStyle: 'band', buttonStyle: 'solid' },
+    starter: {
+      subject: '{{sender_name}} — {{field}} — {{company_name}}',
+      headline: '',
+      intro: 'Hi {{person_name}},',
+      body: 'I am applying for the {{field}} opportunity at {{company_name}}. My work spans systems, automation and networking — building pipelines, hardening infrastructure and shipping reliable tooling.\n\nI would love to bring that to your team in {{city}}.',
+      cta_text: 'cat portfolio.url',
+      cta_link: '{{portfolio_url}}',
+      stats: [],
+      skills: '',
+      highlight_title: '',
+      highlight_text: '',
+    },
+  },
+  {
+    id: 'larper-swiss', tier: 'larper', layout: 'swiss', name: 'Swiss Poster', icon: 'fa-shapes', industry: 'Design & Engineering',
+    defaults: { primary: '#111111', accent: '#dc2626', bg: '#f5f5f4', spacing: 'normal', headerStyle: 'band', buttonStyle: 'link' },
+    starter: {
+      subject: '{{sender_name}} — {{field}}',
+      headline: '{{field}} — {{company_name}} — {{city}}',
+      intro: 'Bonjour {{person_name}},',
+      body: 'Je candidate pour {{company_name}}. Formation solide, projets concrets, et une conviction : le travail bien fait se voit.\n\nDisponible pour en discuter quand vous voulez.',
+      cta_text: 'Voir le portfolio',
+      cta_link: '{{portfolio_url}}',
+      stats: [],
+      skills: '',
+      highlight_title: '',
+      highlight_text: '',
+    },
+  },
+  {
+    id: 'larper-timeline', tier: 'larper', layout: 'timeline', name: 'Career Timeline', icon: 'fa-route', industry: 'General / Any field',
+    defaults: { primary: '#1e3a5f', accent: '#f97316', bg: '#eff6ff', spacing: 'normal', headerStyle: 'leftbar', buttonStyle: 'solid' },
+    starter: {
+      subject: '{{sender_name}} — {{field}} — {{company_name}}',
+      headline: '',
+      intro: 'Bonjour {{person_name}},',
+      body: 'Mon parcours à {{company_name}} commence ici : une formation en {{domain}}, des projets construits pas à pas, et l\'envie de continuer à apprendre à vos côtés à {{city}}.\n\nChaque étape m\'a rapproché du métier que je veux exercer : {{field}}.',
+      cta_text: 'Voir mon parcours complet',
+      cta_link: '{{portfolio_url}}',
+      stats: [],
+      skills: '',
+      highlight_title: '',
+      highlight_text: '',
+    },
+  },
+  {
+    id: 'larper-split', tier: 'larper', layout: 'split', name: 'Split Statement', icon: 'fa-table-columns', industry: 'Telecom & IT',
+    defaults: { primary: '#0f2a44', accent: '#f97316', bg: '#fff7ed', spacing: 'normal', headerStyle: 'band', buttonStyle: 'solid' },
+    starter: {
+      subject: '{{sender_name}} — {{field}} @ {{company_name}}',
+      headline: '{{field}}',
+      intro: 'Bonjour {{person_name}},',
+      body: 'Je me permets de postuler chez {{company_name}} pour {{field}}. Curieux, rigoureux et autonome, je cherche un stage où je pourrai contribuer dès le premier jour.\n\nMerci de l\'attention portée à ma candidature.',
+      cta_text: 'Mon portfolio',
+      cta_link: '{{portfolio_url}}',
+      stats: [],
+      skills: '',
+      highlight_title: '',
+      highlight_text: '',
+    },
+  },
+]
+
+export const ALL_BULK_PRESETS = [...BULK_EMAIL_PRESETS, ...LARPER_PRESETS]
+
 const esc = (s) => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;')
@@ -241,10 +348,180 @@ export function buildDesignedHtml({ design, sections, industry, values = null })
   )
 }
 
+// ── Larper builder ────────────────────────────────────────────────────────
+// Portfolio-style layouts from email-safe tables. Shares the Basic sections
+// model (intro/body/cta) plus Larper fields: headline, stats[]
+// ({value,label}), skills (comma string), highlight_title/text.
+export function buildLarperHtml({ preset, design, sections, values = null }) {
+  const d = design
+  const layout = preset?.layout || 'hero'
+  const industry = preset?.industry || ''
+  const pad = (SPACING_OPTIONS.find(s => s.id === d.spacing) || SPACING_OPTIONS[1]).padding
+  const RT = (t) => {
+    let out = esc(t)
+    if (values) {
+      out = out.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (m, k) => {
+        const v = values[k]
+        return v === undefined || v === null ? m : esc(String(v))
+      })
+    }
+    return out
+  }
+  const paras = (t, style) => String(t ?? '')
+    .split(/\n{2,}/).map(p => p.trim()).filter(Boolean)
+    .map(p => `<p style="margin:0 0 14px 0;${style}">${RT(p)}</p>`).join('')
+  const stats = (sections.stats || []).filter(s => (s.value || '').trim() || (s.label || '').trim())
+
+  const ctaBlock = (darkHero = false) => {
+    if (!d.showCta || !(sections.cta_text || '').trim()) return ''
+    const link = RT(sections.cta_link || '{{portfolio_url}}')
+    const label = RT(sections.cta_text)
+    if (d.buttonStyle === 'link') {
+      return `<p style="margin:14px 0 2px 0;"><a href="${link}" style="font-size:15px;font-weight:bold;color:${darkHero ? d.accent : d.primary};text-decoration:underline;">${label}</a></p>`
+    }
+    if (d.buttonStyle === 'outline') {
+      return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:14px 0 4px 0;"><tr><td style="border:2px solid ${darkHero ? d.accent : d.primary};border-radius:4px;"><a href="${link}" style="display:inline-block;padding:11px 24px;font-size:14px;font-weight:bold;color:${darkHero ? d.accent : d.primary};text-decoration:none;">${label}</a></td></tr></table>`
+    }
+    return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:14px 0 4px 0;"><tr><td style="background:${d.accent};border-radius:4px;"><a href="${link}" style="display:inline-block;padding:12px 26px;font-size:14px;font-weight:bold;color:#ffffff;text-decoration:none;">${label}</a></td></tr></table>`
+  }
+
+  const pills = (darkHero = false) => {
+    const list = String(sections.skills || '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 12)
+    if (!list.length) return ''
+    const style = darkHero
+      ? `border:1px solid ${d.accent};color:#ffffff;border-radius:999px;padding:4px 12px;font-size:12px;font-weight:bold;`
+      : `border:1px solid ${d.primary};color:${d.primary};border-radius:999px;padding:4px 12px;font-size:12px;font-weight:bold;`
+    const cells = list.map(s => `<td style="padding:0 6px 8px 0;"><span style="display:inline-block;${style}">${RT(s)}</span></td>`).join('')
+    return `<table role="presentation" cellpadding="0" cellspacing="0"><tr>${cells}</tr></table>`
+  }
+
+  const highlight = (dark = false) => {
+    if (!(sections.highlight_title || '').trim() && !(sections.highlight_text || '').trim()) return ''
+    const bg = dark ? '#1f2937' : '#f8fafc'
+    const tc = dark ? '#e5e7eb' : '#222222'
+    return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:16px 0;"><tr><td style="background:${bg};border-left:5px solid ${d.accent};padding:16px 18px;">`
+      + ((sections.highlight_title || '').trim() ? `<div style="font-size:15px;font-weight:bold;color:${dark ? '#ffffff' : d.primary};margin-bottom:6px;">${RT(sections.highlight_title)}</div>` : '')
+      + ((sections.highlight_text || '').trim() ? `<div style="font-size:14px;line-height:1.6;color:${tc};">${RT(sections.highlight_text)}</div>` : '')
+      + `</td></tr></table>`
+  }
+
+  const footer = (dark = false) => d.showFooter
+    ? `<tr><td style="padding:16px 24px;border-top:${dark ? `1px solid #374151` : '1px solid #e5e5e5'};font-size:12px;color:${dark ? '#9ca3af' : '#777777'};">${RT('{{sender_name}}')} · ${RT('{{sender_email}}')} · ${RT('{{year}}')}</td></tr>` : ''
+
+  const shell = (inner, containerStyle = '') =>
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${d.bg};margin:0;padding:24px 0;"><tr><td align="center">` +
+    `<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="width:640px;max-width:640px;${containerStyle}">${inner}</table>` +
+    `</td></tr></table>`
+
+  const bodyParas = (style) => paras(sections.body, style)
+
+  if (layout === 'terminal') {
+    const mono = "font-family:'Courier New',Courier,monospace;"
+    const statsHtml = stats.length ? `<tr><td colspan="3" style="padding-top:14px;">${stats.map(s => `<span style="${mono}color:${d.accent};font-size:13px;">$ stat ${esc(s.value || '')} ${esc(s.label || '')}</span><br/>`).join('')}</td></tr>` : ''
+    const inner =
+      `<tr><td style="background:#1f2937;padding:10px 16px;"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="width:12px;height:12px;border-radius:50%;background:#ef4444;"></td><td style="width:12px;"></td><td style="width:12px;height:12px;border-radius:50%;background:#f59e0b;"></td><td style="width:12px;"></td><td style="width:12px;height:12px;border-radius:50%;background:#22c55e;"></td><td style="padding-left:14px;${mono}font-size:12px;color:#9ca3af;">~/{{sender_name}}</td></tr></table></td></tr>`
+      + `<tr><td style="padding:${pad}px 28px;background:#111827;"><div style="${mono}font-size:14px;color:${d.accent};">$ whoami</div>`
+      + `<div style="${mono}font-size:30px;font-weight:bold;color:#ffffff;margin:4px 0 8px 0;">${RT('{{sender_name}}')}</div>`
+      + ((sections.headline || '').trim() ? `<div style="${mono}font-size:14px;color:#d1d5db;">$ cat headline.txt — ${RT(sections.headline)}</div>` : '')
+      + `<div style="margin-top:16px;">${paras(sections.intro, `${mono}font-size:14px;line-height:1.7;color:#d1d5db;`)}</div>`
+      + `<div style="margin-top:6px;">${paras(sections.body, `${mono}font-size:14px;line-height:1.7;color:#d1d5db;`)}</div>`
+      + ((sections.skills || '').trim() ? `<div style="${mono}font-size:13px;color:${d.accent};margin:14px 0 6px 0;">$ ls ./skills</div>${pills(true)}` : '')
+      + highlight(true) + ctaBlock(true)
+      + `</td></tr>` + footer(true)
+    return shell(inner, `background:#111827;border:1px solid ${d.accent};`)
+  }
+
+  if (layout === 'editorial') {
+    const statsCol = stats.length
+      ? `<div style="font-size:10px;font-weight:bold;letter-spacing:2px;color:${d.accent};text-transform:uppercase;margin-bottom:10px;">En chiffres</div>` +
+        stats.map(s => `<div style="margin-bottom:14px;"><div style="font-size:28px;font-weight:bold;color:${d.primary};line-height:1;">${RT(s.value)}</div><div style="font-size:11px;color:#666666;margin-top:2px;">${RT(s.label)}</div></div>`).join('')
+      : ''
+    const skillsCol = (sections.skills || '').trim()
+      ? `<div style="font-size:10px;font-weight:bold;letter-spacing:2px;color:${d.accent};text-transform:uppercase;margin:16px 0 8px 0;">Compétences</div>` +
+        String(sections.skills).split(',').map(s => s.trim()).filter(Boolean).slice(0, 10)
+          .map(s => `<div style="font-size:13px;color:#333333;padding:5px 0;border-bottom:1px solid #eeeeee;">${RT(s)}</div>`).join('')
+      : ''
+    const inner =
+      `<tr><td align="center" style="padding:${pad + 8}px 32px 4px 32px;"><div style="font-size:11px;font-weight:bold;letter-spacing:3px;color:${d.accent};text-transform:uppercase;">${esc(industry)}</div>`
+      + `<div style="font-family:Georgia,'Times New Roman',serif;font-size:38px;font-weight:bold;color:${d.primary};margin-top:6px;line-height:1.15;">${RT('{{sender_name}}')}</div>`
+      + ((sections.headline || '').trim() ? `<div style="font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:17px;color:#555555;margin-top:6px;">${RT(sections.headline)}</div>` : '')
+      + `<table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin:16px auto 0 auto;"><tr><td style="width:64px;height:3px;background:${d.accent};font-size:0;">&nbsp;</td></tr></table></td></tr>`
+      + `<tr><td style="padding:${pad}px 32px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>`
+      + `<td valign="top" style="width:62%;padding-right:22px;">${paras(sections.intro, "font-family:Georgia,'Times New Roman',serif;font-size:17px;line-height:1.6;color:#222222;")}${paras(sections.body, "font-family:Georgia,'Times New Roman',serif;font-size:15px;line-height:1.7;color:#333333;")}</td>`
+      + `<td valign="top" style="width:38%;background:#f8fafc;border-left:1px solid #eeeeee;padding:16px;">${statsCol}${skillsCol}</td>`
+      + `</tr></table>${highlight(false)}${ctaBlock(false)}</td></tr>` + footer(false)
+    return shell(inner, 'background:#ffffff;border:1px solid #e5e5e5;')
+  }
+
+  if (layout === 'swiss') {
+    const statsRow = stats.length
+      ? `<tr><td style="padding:0 28px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>` +
+        stats.map(s => `<td style="border-top:4px solid ${d.primary};padding:10px 12px 4px 0;"><div style="font-size:30px;font-weight:bold;color:${d.primary};line-height:1;">${RT(s.value)}</div><div style="font-size:11px;font-weight:bold;color:#555555;text-transform:uppercase;letter-spacing:1px;margin-top:3px;">${RT(s.label)}</div></td>`).join('') +
+        `</tr></table></td></tr>` : ''
+    const inner =
+      `<tr><td style="background:${d.primary};padding:0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:20px 26px;color:#ffffff;font-size:27px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;">${RT('{{sender_name}}')}</td><td align="right" style="width:76px;background:${d.accent};"></td></tr></table></td></tr>`
+      + `<tr><td style="padding:${pad}px 28px 2px 28px;"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td valign="top" style="font-size:44px;font-weight:bold;color:${d.accent};line-height:1;padding-right:14px;">01</td><td valign="middle"><div style="font-size:11px;font-weight:bold;letter-spacing:2px;color:#777777;text-transform:uppercase;">${esc(industry)}\)</div><div style="font-size:21px;font-weight:bold;color:${d.primary};margin-top:2px;">${RT(sections.headline || '{{field}}')}</div></td></tr></table></td></tr>`
+      + statsRow
+      + `<tr><td style="padding:${stats.length ? '8px' : pad + 'px'} 28px;">${paras(sections.intro, 'font-size:16px;line-height:1.6;color:#222222;')}${paras(sections.body, 'font-size:15px;line-height:1.65;color:#333333;')}${pills(false)}${highlight(false)}${ctaBlock(false)}</td></tr>`
+      + footer(false)
+    return shell(inner, 'background:#ffffff;border:2px solid #111111;')
+  }
+
+  if (layout === 'timeline') {
+    const paraRows = (t, style) => String(t ?? '').split(/\n{2,}/).map(p => p.trim()).filter(Boolean)
+      .map(p => `<table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td valign="top" style="width:26px;"><div style="width:12px;height:12px;border-radius:50%;background:${d.accent};margin-top:5px;"></div></td><td valign="top" style="border-left:2px solid #e5e7eb;padding-left:16px;margin-left:5px;"><p style="margin:0 0 16px 0;${style}">${RT(p)}</p></td></tr></table>`).join('')
+    const statsRow = stats.length
+      ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:14px 0;"><tr>` +
+        stats.map(s => `<td style="background:${d.primary};padding:14px;text-align:center;"><div style="font-size:24px;font-weight:bold;color:#ffffff;line-height:1;">${RT(s.value)}</div><div style="font-size:10px;color:${d.accent};text-transform:uppercase;letter-spacing:1px;margin-top:3px;">${RT(s.label)}</div></td><td style="width:8px;"></td>`).join('') +
+        `</tr></table>` : ''
+    const inner =
+      `<tr><td style="border-left:6px solid ${d.accent};padding:${pad}px 28px 4px 28px;"><div style="font-size:11px;font-weight:bold;letter-spacing:2px;color:${d.accent};text-transform:uppercase;">${esc(industry)}</div><div style="font-size:30px;font-weight:bold;color:${d.primary};margin-top:4px;">${RT('{{sender_name}}')}</div>${(sections.headline || '').trim() ? `<div style="font-size:16px;color:#555555;margin-top:3px;">${RT(sections.headline)}</div>` : ''}</td></tr>`
+      + `<tr><td style="padding:6px 28px;">${paras(sections.intro, 'font-size:16px;line-height:1.6;color:#222222;')}${paraRows(sections.body, 'font-size:15px;line-height:1.65;color:#333333;')}${statsRow}${pills(false)}${highlight(false)}${ctaBlock(false)}</td></tr>`
+      + footer(false)
+    return shell(inner, 'background:#ffffff;border:1px solid #e5e5e5;')
+  }
+
+  if (layout === 'split') {
+    const statsCol = stats.length
+      ? stats.map(s => `<div style="margin-bottom:16px;"><div style="font-size:30px;font-weight:bold;color:#ffffff;line-height:1;">${RT(s.value)}</div><div style="font-size:11px;color:#ffffff;text-transform:uppercase;letter-spacing:1px;margin-top:3px;">${RT(s.label)}</div></div>`).join('')
+      : ''
+    const inner =
+      `<tr><td style="padding:0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>`
+      + `<td valign="top" style="width:58%;background:${d.primary};padding:30px 28px;"><div style="font-size:11px;font-weight:bold;letter-spacing:2px;color:${d.accent};text-transform:uppercase;">${esc(industry)}</div><div style="font-size:32px;font-weight:bold;color:#ffffff;margin-top:6px;line-height:1.15;">${RT('{{sender_name}}')}</div>${(sections.headline || '').trim() ? `<div style="font-size:17px;color:${d.accent};margin-top:6px;font-weight:bold;">${RT(sections.headline)}</div>` : ''}<div style="margin-top:14px;">${paras(sections.intro, 'font-size:14px;line-height:1.65;color:#e5e7eb;')}</div></td>`
+      + `<td valign="top" style="width:42%;background:${d.accent};padding:30px 24px;">${statsCol}</td>`
+      + `</tr></table></td></tr>`
+      + `<tr><td style="padding:${pad}px 28px;">${paras(sections.body, 'font-size:15px;line-height:1.65;color:#222222;')}${pills(false)}${highlight(false)}${ctaBlock(false)}</td></tr>`
+      + footer(false)
+    return shell(inner, 'background:#ffffff;border:1px solid #e5e5e5;')
+  }
+
+  // layout === 'hero' (default)
+  const statsRow = stats.length
+    ? `<tr><td colspan="3" style="border-top:1px solid ${d.accent};padding-top:16px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>` +
+      stats.map(s => `<td style="padding-right:18px;"><div style="font-size:28px;font-weight:bold;color:${d.accent};line-height:1;">${RT(s.value)}</div><div style="font-size:11px;color:#cbd5e1;text-transform:uppercase;letter-spacing:1px;margin-top:3px;">${RT(s.label)}</div></td>`).join('') +
+      `</tr></table></td></tr>` : ''
+  const inner =
+    `<tr><td style="background:${d.primary};padding:34px 32px 6px 32px;"><div style="font-size:11px;font-weight:bold;letter-spacing:3px;color:${d.accent};text-transform:uppercase;">${esc(industry)}</div>`
+    + `<div style="font-size:42px;font-weight:bold;color:#ffffff;line-height:1.1;margin-top:8px;">${RT('{{sender_name}}')}</div>`
+    + ((sections.headline || '').trim() ? `<div style="font-size:19px;font-weight:bold;color:${d.accent};margin-top:8px;">${RT(sections.headline)}</div>` : '')
+    + `<div style="margin-top:14px;">${paras(sections.intro, 'font-size:15px;line-height:1.65;color:#e5e7eb;')}</div>`
+    + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${statsRow}</table></td></tr>`
+    + `<tr><td style="padding:${pad}px 32px;">${paras(sections.body, 'font-size:15px;line-height:1.65;color:#222222;')}${pills(false)}${highlight(false)}${ctaBlock(false)}</td></tr>`
+    + footer(false)
+  return shell(inner, 'background:#ffffff;border:1px solid #e5e5e5;')
+}
+
 export function sectionsToPlainText(sections, senderNameToken = '{{sender_name}}') {
   const parts = []
+  if ((sections.headline || '').trim()) parts.push(sections.headline.trim())
   if ((sections.intro || '').trim()) parts.push(sections.intro.trim())
   if ((sections.body || '').trim()) parts.push(sections.body.trim())
+  const statLine = (sections.stats || []).filter(s => (s.value || '').trim()).map(s => `${s.value} ${s.label || ''}`.trim()).join(' · ')
+  if (statLine) parts.push(statLine)
+  if ((sections.skills || '').trim()) parts.push(`Skills: ${sections.skills.trim()}`)
+  if ((sections.highlight_title || '').trim() || (sections.highlight_text || '').trim()) {
+    parts.push([sections.highlight_title, sections.highlight_text].filter(Boolean).join(' — '))
+  }
   if ((sections.cta_text || '').trim()) parts.push(`${sections.cta_text.trim()}: ${sections.cta_link || '{{portfolio_url}}'}`)
   parts.push(senderNameToken)
   return parts.filter(Boolean).join('\n\n')

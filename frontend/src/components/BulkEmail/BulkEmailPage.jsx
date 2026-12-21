@@ -5,8 +5,8 @@ import toast from 'react-hot-toast'
 import RecipientGroups from './RecipientGroups'
 import VariableInserter from './VariableInserter'
 import {
-  BULK_EMAIL_PRESETS, SPACING_OPTIONS, HEADER_STYLES, BUTTON_STYLES,
-  defaultDesign, buildDesignedHtml, sectionsToPlainText, substituteTokens,
+  BULK_EMAIL_PRESETS, LARPER_PRESETS, SPACING_OPTIONS, HEADER_STYLES, BUTTON_STYLES,
+  defaultDesign, buildDesignedHtml, buildLarperHtml, sectionsToPlainText, substituteTokens,
 } from '../../data/bulkEmailPresets'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -88,6 +88,33 @@ function formatWhen(d) {
     + ' · ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 }
 
+// Pixel position of the caret inside a textarea/input, via a mirror div
+// copying the field's typography so wrapped lines measure correctly.
+function getCaretXY(el) {
+  const mirror = document.createElement('div')
+  const cs = getComputedStyle(el)
+  const props = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing',
+    'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+    'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth']
+  props.forEach(p => { mirror.style[p] = cs[p] })
+  mirror.style.width = `${el.clientWidth}px`
+  mirror.style.whiteSpace = 'pre-wrap'
+  mirror.style.wordWrap = 'break-word'
+  mirror.style.overflowWrap = 'break-word'
+  mirror.style.position = 'absolute'
+  mirror.style.visibility = 'hidden'
+  mirror.style.top = '0'
+  mirror.style.left = '0'
+  mirror.textContent = (el.value || '').substring(0, el.selectionStart || 0)
+  const span = document.createElement('span')
+  span.textContent = '\u200b'
+  mirror.appendChild(span)
+  document.body.appendChild(mirror)
+  const xy = { x: span.offsetLeft, y: span.offsetTop }
+  document.body.removeChild(mirror)
+  return xy
+}
+
 function parseCsv(text) {
   const rows = []
   let row = []
@@ -161,13 +188,53 @@ export default function BulkEmailPage() {
   const [mode, setMode] = React.useState('plain')
   const [subject, setSubject] = React.useState('')
   const [plainBody, setPlainBody] = React.useState('')
-  const [sections, setSections] = React.useState({ intro: '', body: '', cta_text: '', cta_link: '{{portfolio_url}}' })
+  const [sections, setSections] = React.useState({
+    intro: '', body: '', cta_text: '', cta_link: '{{portfolio_url}}',
+    headline: '', stats: [{ value: '', label: '' }, { value: '', label: '' }, { value: '', label: '' }],
+    skills: '', highlight_title: '', highlight_text: '',
+  })
+  const [presetTier, setPresetTier] = React.useState(() => (
+    localStorage.getItem('leadfinder_preset_tier') === 'larper' ? 'larper' : 'basic'
+  ))
   const [customHtml, setCustomHtml] = React.useState('')
   const [presetId, setPresetId] = React.useState(BULK_EMAIL_PRESETS[0].id)
   const [design, setDesign] = React.useState(() => defaultDesign(BULK_EMAIL_PRESETS[0]))
   const [activeField, setActiveField] = React.useState('body')
+  const [caretPos, setCaretPos] = React.useState({ x: 0, y: 0, visible: false, wrapId: null })
   const fieldRefs = React.useRef({})
   const registerRef = (name) => (el) => { fieldRefs.current[name] = el }
+
+  const updateCaret = (field) => {
+    const el = fieldRefs.current[field]
+    if (!el) return
+    requestAnimationFrame(() => {
+      if (document.activeElement !== el) return
+      const wrap = el.closest('[data-caret-wrap]')
+      if (!wrap) return
+      const xy = getCaretXY(el)
+      const wr = wrap.getBoundingClientRect()
+      const er = el.getBoundingClientRect()
+      setCaretPos({
+        x: er.left - wr.left + xy.x - el.scrollLeft,
+        y: er.top - wr.top + xy.y - el.scrollTop,
+        visible: true,
+        wrapId: wrap.dataset.caretWrap,
+      })
+    })
+  }
+  const caretProps = (name) => ({
+    onFocus: () => { setActiveField(name); updateCaret(name) },
+    onKeyUp: () => updateCaret(name),
+    onClick: () => updateCaret(name),
+    onSelect: () => updateCaret(name),
+    onBlur: () => {
+      setTimeout(() => {
+        if (!Object.values(fieldRefs.current).includes(document.activeElement)) {
+          setCaretPos(p => ({ ...p, visible: false }))
+        }
+      }, 150)
+    },
+  })
 
   const [aiOpen, setAiOpen] = React.useState(false)
   const [aiPurpose, setAiPurpose] = React.useState('Internship application')
@@ -518,7 +585,16 @@ export default function BulkEmailPage() {
     }
   }, [sampleRecipient, customDefaults, senderInfo, ready])
 
-  const preset = BULK_EMAIL_PRESETS.find(p => p.id === presetId) || BULK_EMAIL_PRESETS[0]
+  const ALL_PRESETS = [...BULK_EMAIL_PRESETS, ...LARPER_PRESETS]
+  const preset = ALL_PRESETS.find(p => p.id === presetId) || BULK_EMAIL_PRESETS[0]
+  const isLarper = preset.tier === 'larper'
+
+  const selectTier = (tier) => {
+    setPresetTier(tier)
+    localStorage.setItem('leadfinder_preset_tier', tier)
+    const list = tier === 'larper' ? LARPER_PRESETS : BULK_EMAIL_PRESETS
+    if (!list.some(p => p.id === presetId)) applyPreset(list[0], false)
+  }
 
   const effectiveText = () => {
     if (mode === 'plain') return plainBody
@@ -529,14 +605,20 @@ export default function BulkEmailPage() {
   }
 
   const effectiveHtml = () => {
-    if (mode === 'designed') return buildDesignedHtml({ design, sections, industry: preset.industry, values: null })
+    if (mode === 'designed') {
+      return isLarper
+        ? buildLarperHtml({ preset, design, sections, values: null })
+        : buildDesignedHtml({ design, sections, industry: preset.industry, values: null })
+    }
     if (mode === 'html') return customHtml
     return ''
   }
 
   const designedPreviewHtml = React.useMemo(
-    () => buildDesignedHtml({ design, sections, industry: preset.industry, values: sampleValues }),
-    [design, sections, preset, sampleValues]
+    () => (isLarper
+      ? buildLarperHtml({ preset, design, sections, values: sampleValues })
+      : buildDesignedHtml({ design, sections, industry: preset.industry, values: sampleValues })),
+    [design, sections, preset, sampleValues, isLarper]
   )
   const customPreviewHtml = React.useMemo(() => {
     const escapedVals = {}
@@ -561,6 +643,10 @@ export default function BulkEmailPage() {
     body: (v) => setSections(s => ({ ...s, body: v })),
     cta_text: (v) => setSections(s => ({ ...s, cta_text: v })),
     cta_link: (v) => setSections(s => ({ ...s, cta_link: v })),
+    headline: (v) => setSections(s => ({ ...s, headline: v })),
+    skills: (v) => setSections(s => ({ ...s, skills: v })),
+    highlight_title: (v) => setSections(s => ({ ...s, highlight_title: v })),
+    highlight_text: (v) => setSections(s => ({ ...s, highlight_text: v })),
     customHtml: setCustomHtml,
   }
   const insertToken = (token) => {
@@ -602,21 +688,31 @@ export default function BulkEmailPage() {
   }, [allRecipients])
 
   // ---------- presets / modes ----------
+  const starterSections = (p) => ({
+    intro: p.starter.intro, body: p.starter.body,
+    cta_text: p.starter.cta_text, cta_link: p.starter.cta_link,
+    headline: p.starter.headline || '',
+    stats: (p.starter.stats && p.starter.stats.length ? p.starter.stats : [{ value: '', label: '' }, { value: '', label: '' }, { value: '', label: '' }]),
+    skills: p.starter.skills || '',
+    highlight_title: p.starter.highlight_title || '',
+    highlight_text: p.starter.highlight_text || '',
+  })
+
   const applyPreset = (p, fillCopy) => {
     setPresetId(p.id)
     setDesign(defaultDesign(p))
     if (fillCopy) {
-      setSections({ intro: p.starter.intro, body: p.starter.body, cta_text: p.starter.cta_text, cta_link: p.starter.cta_link })
+      setSections(prev => ({ ...starterSections(p), intro: p.starter.intro, body: p.starter.body }))
       if (!subject.trim()) setSubject(p.starter.subject)
     }
-    toast.success(fillCopy ? `Preset "${p.name}" applied with itsstarter text` : `Preset "${p.name}" look applied — your text is kept`)
+    toast.success(fillCopy ? `Preset "${p.name}" applied with its starter text` : `Preset "${p.name}" look applied — your text is kept`)
   }
 
   const selectMode = (m) => {
     setMode(m)
     if (m === 'designed' && !sections.intro && !sections.body) {
       const p = preset
-      setSections({ intro: p.starter.intro, body: p.starter.body, cta_text: p.starter.cta_text, cta_link: p.starter.cta_link })
+      setSections(starterSections(p))
       if (!subject.trim()) setSubject(p.starter.subject)
     }
   }
@@ -1079,13 +1175,14 @@ export default function BulkEmailPage() {
           </div>
         )}
 
-        <div className="relative">
+        <div className="relative" data-caret-wrap="compose">
           <VariableInserter
             groups={inserterGroups}
             customVars={customVars}
             onInsert={insertToken}
             onAddCustom={addCustomVar}
             onDeleteCustom={deleteCustomVar}
+            caretPos={caretPos.wrapId === 'compose' ? caretPos : null}
           />
           <div className="space-y-4 pr-2">
             <div>
@@ -1094,7 +1191,7 @@ export default function BulkEmailPage() {
                 type="text"
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
-                onFocus={() => setActiveField('subject')}
+                {...caretProps('subject')}
                 ref={registerRef('subject')}
                 placeholder="e.g. Candidature {{field}} — {{sender_name}}"
                 className={fieldInputCls}
@@ -1112,7 +1209,7 @@ export default function BulkEmailPage() {
                 <textarea
                   value={plainBody}
                   onChange={(e) => setPlainBody(e.target.value)}
-                  onFocus={() => setActiveField('plainBody')}
+                  {...caretProps('plainBody')}
                   ref={registerRef('plainBody')}
                   placeholder={"Bonjour {{person_name}},\n\nVotre texte ici... utilisez le bouton + pour insérer des variables."}
                   className={`${fieldInputCls} min-h-[220px]`}
@@ -1125,26 +1222,26 @@ export default function BulkEmailPage() {
                 <div>
                   <label className="block text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1.5">Opening line</label>
                   <input type="text" value={sections.intro} onChange={(e) => setSections(s => ({ ...s, intro: e.target.value }))}
-                    onFocus={() => setActiveField('intro')} ref={registerRef('intro')}
+                    {...caretProps('intro')} ref={registerRef('intro')}
                     placeholder="Bonjour {{person_name}}," className={fieldInputCls} />
                 </div>
                 <div>
                   <label className="block text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1.5">Body — blank line between paragraphs</label>
                   <textarea value={sections.body} onChange={(e) => setSections(s => ({ ...s, body: e.target.value }))}
-                    onFocus={() => setActiveField('body')} ref={registerRef('body')}
+                    {...caretProps('body')} ref={registerRef('body')}
                     placeholder="Votre texte ici..." className={`${fieldInputCls} min-h-[170px]`} />
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1.5">Button text</label>
                     <input type="text" value={sections.cta_text} onChange={(e) => setSections(s => ({ ...s, cta_text: e.target.value }))}
-                      onFocus={() => setActiveField('cta_text')} ref={registerRef('cta_text')}
+                      {...caretProps('cta_text')} ref={registerRef('cta_text')}
                       placeholder="Voir mon profil" className={fieldInputCls} />
                   </div>
                   <div>
                     <label className="block text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1.5">Button link (variable or URL)</label>
                     <input type="text" value={sections.cta_link} onChange={(e) => setSections(s => ({ ...s, cta_link: e.target.value }))}
-                      onFocus={() => setActiveField('cta_link')} ref={registerRef('cta_link')}
+                      {...caretProps('cta_link')} ref={registerRef('cta_link')}
                       placeholder="{{portfolio_url}}" className={fieldInputCls} />
                   </div>
                 </div>
@@ -1212,20 +1309,55 @@ export default function BulkEmailPage() {
       <StepCard num="3" title="Design" icon="fa-paintbrush" done={mode !== 'designed' && mode !== 'html'} locked={mode === 'plain'} lockNote="Switch the email type above to “Designed” or “My own HTML” to style it here.">
         {mode === 'designed' && (
           <div className="space-y-5">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex gap-2">
+                <button type="button" onClick={() => selectTier('basic')}
+                  className={`flex items-center gap-2 px-4 py-2.5 border-[3px] border-black text-xs font-black uppercase tracking-wider transition-all ${presetTier === 'basic' ? 'bg-orange-500 text-white shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] -translate-x-[1px] -translate-y-[1px]' : 'bg-white text-gray-700 hover:shadow-[3px_3px_0px_0px_rgba(0,0,0,1)]'}`}>
+                  <i className="fa-solid fa-layer-group"></i>Basic
+                </button>
+                <button type="button" onClick={() => selectTier('larper')}
+                  className={`flex items-center gap-2 px-4 py-2.5 border-[3px] border-black text-xs font-black uppercase tracking-wider transition-all ${presetTier === 'larper' ? 'bg-black text-orange-400 shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] -translate-x-[1px] -translate-y-[1px]' : 'bg-white text-gray-700 hover:shadow-[3px_3px_0px_0px_rgba(0,0,0,1)]'}`}>
+                  <i className="fa-solid fa-fire"></i>Larper
+                </button>
+              </div>
+              <p className="text-[11px] font-bold text-gray-400">
+                {presetTier === 'basic'
+                  ? 'Clean colored emails — simple, safe, fast to scan. Your Basic presets are all still here.'
+                  : 'Portfolio-style spectacle — hero name, stats, skill pills and highlight cards. Same text fields, bigger stage. Your choice is remembered.'}
+              </p>
+            </div>
             <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-gray-500 mb-2">Preset look — picking one applies its colors and starter text style; every bit stays editable</p>
+              <p className="text-[10px] font-black uppercase tracking-widest text-gray-500 mb-2">
+                {presetTier === 'larper' ? 'Larper look — picking one applies its layout; every color, spacing and section stays editable below' : 'Preset look — picking one applies its colors and starter text style; every bit stays editable'}
+              </p>
               <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5">
-                {BULK_EMAIL_PRESETS.map(p => (
+                {(presetTier === 'larper' ? LARPER_PRESETS : BULK_EMAIL_PRESETS).map(p => (
                   <button key={p.id} type="button" onClick={() => applyPreset(p, !sections.intro && !sections.body)}
                     className={`text-left border-[3px] border-black p-3 transition-all ${presetId === p.id ? 'bg-orange-50 shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] -translate-x-[1px] -translate-y-[1px]' : 'bg-white shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:shadow-[3px_3px_0px_0px_rgba(0,0,0,1)]'}`}>
-                    <div className="flex items-center gap-2 mb-1.5">
-                      <span className="w-7 h-7 border-2 border-black flex items-center justify-center shrink-0" style={{ background: p.defaults.primary }}>
-                        <i className={`fa-solid ${p.icon} text-white text-[11px]`}></i>
-                      </span>
+                    {presetTier === 'larper' ? (
+                      <div className="h-16 border-2 border-black mb-2 relative overflow-hidden" style={{ background: p.defaults.bg }}>
+                        <div className="absolute inset-x-0 top-0 h-9 px-2 flex items-center" style={{ background: p.defaults.primary }}>
+                          <span className="text-white text-[10px] font-black uppercase tracking-wide truncate">Your Name</span>
+                          <span className="ml-auto w-5 h-5 shrink-0" style={{ background: p.defaults.accent }}></span>
+                        </div>
+                        <div className="absolute left-2 top-11 h-1.5 w-16" style={{ background: p.defaults.accent }}></div>
+                        <div className="absolute left-2 top-[52px] h-1.5 w-24 bg-gray-300"></div>
+                        <div className="absolute left-2 top-[60px] h-1.5 w-12 bg-gray-200"></div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 mb-1.5">
+                        <span className="w-7 h-7 border-2 border-black flex items-center justify-center shrink-0" style={{ background: p.defaults.primary }}>
+                          <i className={`fa-solid ${p.icon} text-white text-[11px]`}></i>
+                        </span>
+                        <span className="text-xs font-black text-gray-900 leading-tight">{p.name}</span>
+                        {presetId === p.id && <i className="fa-solid fa-check text-orange-500 ml-auto"></i>}
+                      </div>
+                    )}
+                    <div className="flex items-center gap-2">
                       <span className="text-xs font-black text-gray-900 leading-tight">{p.name}</span>
                       {presetId === p.id && <i className="fa-solid fa-check text-orange-500 ml-auto"></i>}
                     </div>
-                    <p className="text-[10px] font-bold text-gray-400 leading-tight">{p.industry}</p>
+                    <p className="text-[10px] font-bold text-gray-400 leading-tight mt-0.5">{p.industry}</p>
                     <div className="flex gap-1 mt-2">
                       {[p.defaults.primary, p.defaults.accent, p.defaults.bg].map((c, i) => (
                         <span key={i} className="w-4 h-4 border-2 border-black" style={{ background: c }}></span>
@@ -1299,6 +1431,48 @@ export default function BulkEmailPage() {
                     ))}
                   </div>
                 </div>
+                {isLarper && (
+                  <div className="border-[3px] border-black bg-orange-50 p-3.5 space-y-3">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-gray-800 flex items-center gap-2">
+                      <i className="fa-solid fa-fire text-orange-500"></i> Larper extras — hero elements (leave empty to hide)
+                    </p>
+                    <div>
+                      <label className="block text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1">Headline under your name</label>
+                      <input type="text" value={sections.headline || ''} onChange={(e) => setSections(s => ({ ...s, headline: e.target.value }))}
+                        {...caretProps('headline')} ref={registerRef('headline')}
+                        placeholder="{{field}} · {{company_name}}" className={fieldInputCls} />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1.5">Big numbers (value + label)</label>
+                      <div className="space-y-1.5">
+                        {(sections.stats || []).map((st, i) => (
+                          <div key={i} className="flex gap-2">
+                            <input type="text" value={st.value} placeholder="20+" onChange={(e) => setSections(s => ({ ...s, stats: s.stats.map((x, j) => j === i ? { ...x, value: e.target.value } : x) }))}
+                              className="w-24 bg-white border-2 border-black px-2.5 py-1.5 text-xs font-black outline-none text-center" />
+                            <input type="text" value={st.label} placeholder="projets livrés" onChange={(e) => setSections(s => ({ ...s, stats: s.stats.map((x, j) => j === i ? { ...x, label: e.target.value } : x) }))}
+                              className="flex-1 min-w-0 bg-white border-2 border-black px-2.5 py-1.5 text-xs font-medium outline-none" />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1">Skill pills (comma separated)</label>
+                      <input type="text" value={sections.skills || ''} onChange={(e) => setSections(s => ({ ...s, skills: e.target.value }))}
+                        {...caretProps('skills')} ref={registerRef('skills')}
+                        placeholder="Cisco, OSPF, Python, Wireshark" className={fieldInputCls} />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1">Highlight card (your strongest proof)</label>
+                      <input type="text" value={sections.highlight_title || ''} onChange={(e) => setSections(s => ({ ...s, highlight_title: e.target.value }))}
+                        {...caretProps('highlight_title')} ref={registerRef('highlight_title')}
+                        placeholder="Title e.g. Pipeline d'automatisation réseau — OCP Group" className={`${fieldInputCls} mb-2`} />
+                      <textarea value={sections.highlight_text || ''} onChange={(e) => setSections(s => ({ ...s, highlight_text: e.target.value }))}
+                        {...caretProps('highlight_text')} ref={registerRef('highlight_text')}
+                        placeholder="One or two lines with the real result (numbers from your experience only)..."
+                        className={`${fieldInputCls} min-h-[64px]`} />
+                    </div>
+                  </div>
+                )}
                 <p className="text-[11px] font-bold text-gray-400 flex items-center gap-2">
                   <i className="fa-solid fa-lightbulb text-orange-500"></i>
                   The preview below uses {sampleRecipient ? `“${sampleRecipient.email}”` : 'sample values'} so you see exactly what they receive. Switching presets never deletes your written text.
@@ -1316,19 +1490,20 @@ export default function BulkEmailPage() {
 
         {mode === 'html' && (
           <div className="space-y-4">
-            <div className="relative">
+            <div className="relative" data-caret-wrap="html">
               <VariableInserter
                 groups={inserterGroups}
                 customVars={customVars}
                 onInsert={insertToken}
                 onAddCustom={addCustomVar}
                 onDeleteCustom={deleteCustomVar}
+                caretPos={caretPos.wrapId === 'html' ? caretPos : null}
               />
               <label className="block text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1.5">Your HTML email code</label>
               <textarea
                 value={customHtml}
                 onChange={(e) => setCustomHtml(e.target.value)}
-                onFocus={() => setActiveField('customHtml')}
+                {...caretProps('customHtml')}
                 ref={registerRef('customHtml')}
                 spellCheck={false}
                 placeholder={'<table ...>votre email HTML avec {{company_name}}...</table>'}

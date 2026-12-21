@@ -12,7 +12,7 @@ function slugify(label) {
  * Custom user variables are managed here: create (name + default value),
  * persisted by the parent, deletable.
  */
-export default function VariableInserter({ groups, customVars, onInsert, onAddCustom, onDeleteCustom }) {
+export default function VariableInserter({ groups, customVars, onInsert, onAddCustom, onDeleteCustom, caretPos = null }) {
   const [open, setOpen] = React.useState(false)
   const [search, setSearch] = React.useState('')
   const [showForm, setShowForm] = React.useState(false)
@@ -44,9 +44,14 @@ export default function VariableInserter({ groups, customVars, onInsert, onAddCu
   return (
     <>
       {open && <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} role="presentation" />}
-      <div className="absolute bottom-4 right-4 z-50 flex flex-col items-end gap-2">
+      <div
+        className={`absolute z-50 w-8 h-8 ${caretPos?.visible ? '' : 'bottom-4 right-4'}`}
+        style={caretPos?.visible
+          ? { left: `min(${Math.round(caretPos.x + 10)}px, calc(100% - 40px))`, top: Math.max(0, Math.round(caretPos.y - 4)) }
+          : undefined}
+      >
         {open && (
-          <div className="w-80 max-w-[86vw] bg-white border-[3px] border-black shadow-[5px_5px_0px_0px_rgba(0,0,0,1)] flex flex-col max-h-[70vh]">
+          <div className="absolute right-0 bottom-11 w-80 max-w-[86vw] bg-white border-[3px] border-black shadow-[5px_5px_0px_0px_rgba(0,0,0,1)] flex flex-col max-h-[70vh]">
             <div className="px-3 py-2.5 border-b-[3px] border-black bg-[#f5f0eb] flex items-center gap-2">
               <i className="fa-solid fa-braces text-orange-500 text-sm"></i>
               <span className="text-[11px] font-black uppercase tracking-widest flex-1">Insert variable</span>
@@ -149,8 +154,10 @@ export default function VariableInserter({ groups, customVars, onInsert, onAddCu
           type="button"
           onClick={() => setOpen(o => !o)}
           title={open ? 'Close variables' : 'Insert a variable (${city}, ${company_name}...)'}
-          className={`w-12 h-12 rounded-full border-[3px] border-black shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] flex items-center justify-center text-lg transition-all hover:-translate-y-0.5 ${
-            open ? 'bg-black text-orange-400 rotate-45' : 'bg-orange-500 text-white hover:bg-orange-600'
+          className={`w-8 h-8 rounded-full border-[2px] border-black flex items-center justify-center text-xs transition-all duration-150 ${
+            open
+              ? 'bg-black text-orange-400 rotate-45 shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]'
+              : 'bg-orange-500 text-white shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-600 hover:shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] hover:-translate-y-0.5 active:translate-y-0 active:shadow-[1px_1px_0px_0px_rgba(0,0,0,1)]'
           }`}
         >
           <i className="fa-solid fa-plus"></i>
