@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import api from '../../services/api'
 import toast from 'react-hot-toast'
 import RecipientGroups from './RecipientGroups'
+import LiveHtmlEditor from './LiveHtmlEditor'
 import VariableInserter from './VariableInserter'
 import {
   BULK_EMAIL_PRESETS, LARPER_PRESETS, SPACING_OPTIONS, HEADER_STYLES, BUTTON_STYLES,
@@ -718,14 +719,6 @@ export default function BulkEmailPage() {
       : buildDesignedHtml({ design, sections, industry: preset.industry, values: sampleValues })),
     [design, sections, preset, sampleValues, isLarper]
   )
-  const customPreviewHtml = React.useMemo(() => {
-    const escapedVals = {}
-    Object.entries(sampleValues).forEach(([k, v]) => {
-      escapedVals[k] = String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    })
-    return substituteTokens(customHtml, escapedVals)
-  }, [customHtml, sampleValues])
-
   const plainPreview = React.useMemo(() => {
     const src = mode === 'plain' ? plainBody : effectiveText()
     return substituteTokens(src, sampleValues)
@@ -1643,12 +1636,12 @@ export default function BulkEmailPage() {
               Main and accent colors are extracted automatically from your HTML. Saved presets appear below and stay available for your next campaigns.
             </p>
             {renderMyPresets()}
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1.5 flex items-center gap-2">
-                <i className="fa-solid fa-eye text-orange-500"></i>Live preview {sampleRecipient && <>— as {sampleRecipient.email} will see it</>}
-              </p>
-              <iframe title="Custom HTML preview" sandbox="" srcDoc={customPreviewHtml} className="w-full h-[520px] border-[3px] border-black bg-white" />
-            </div>
+            <LiveHtmlEditor
+              customHtml={customHtml}
+              sampleValues={sampleValues}
+              sampleEmail={sampleRecipient?.email}
+              onChange={setCustomHtml}
+            />
           </div>
         )}
       </StepCard>
