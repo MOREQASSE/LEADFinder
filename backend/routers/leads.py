@@ -1,12 +1,14 @@
 import asyncio
 import json
 import threading
+import uuid
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, and_
+from sqlalchemy import select, func, and_, case
 from database import get_db
-from models import Lead, User
+from models import Lead, User, DeletedLeadBackup
 from schemas import LeadOut, LeadUpdate
 from auth import get_current_user
 from pydantic import BaseModel
@@ -109,6 +111,23 @@ async def list_leads(
     result = await db.execute(query)
     return result.scalars().all()
 
+@router.get("/age-counts")
+async def lead_age_counts(db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Counts for the age-based delete menu (all leads, bypassing pagination).
+    MUST stay registered before /{lead_id} — otherwise FastAPI parses
+    'age-counts' as an int id and returns 422. Single aggregate pass."""
+    today_c = _age_cutoff("today")
+    week_c = _age_cutoff("week")
+    month_c = _age_cutoff("month")
+    row = (await db.execute(select(
+        func.count(Lead.id),
+        func.coalesce(func.sum(case((Lead.created_at < today_c, 1), else_=0)), 0),
+        func.coalesce(func.sum(case((Lead.created_at < week_c, 1), else_=0)), 0),
+        func.coalesce(func.sum(case((Lead.created_at < month_c, 1), else_=0)), 0),
+    ))).one()
+    return {"total": int(row[0] or 0), "today": int(row[1] or 0), "week": int(row[2] or 0), "month": int(row[3] or 0)}
+
+
 @router.get("/{lead_id}", response_model=LeadOut)
 async def get_lead(lead_id: int, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     result = await db.execute(select(Lead).where(Lead.id == lead_id))
@@ -149,6 +168,44 @@ async def bulk_delete_by_ids(
     return {"status": "deleted", "count": count}
 
 
+def _age_cutoff(older_than: str | None):
+    """Naive-UTC cutoff for age-based deletes (created_at stored naive UTC)."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if older_than == "today":
+        return today
+    if older_than == "week":
+        return today - timedelta(days=today.weekday())
+    if older_than == "month":
+        return today.replace(day=1)
+    return None
+
+
+def _serialize_lead(lead: Lead) -> dict:
+    payload = {}
+    for col in Lead.__table__.columns:
+        val = getattr(lead, col.name)
+        if isinstance(val, datetime):
+            val = val.isoformat()
+        payload[col.name] = val
+    return payload
+
+
+def _deserialize_lead(payload: dict) -> Lead:
+    data = {}
+    for col in Lead.__table__.columns:
+        if col.name not in payload:
+            continue
+        val = payload[col.name]
+        if isinstance(val, str) and col.name in ("created_at", "timestamp"):
+            try:
+                val = datetime.fromisoformat(val)
+            except ValueError:
+                pass
+        data[col.name] = val
+    return Lead(**data)
+
+
 @router.delete("/")
 async def clear_leads(
     platform: str = None,
@@ -159,9 +216,12 @@ async def clear_leads(
     application_status: str = None,
     city: str = None,
     biz_type: str = None,
+    older_than: str = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    if older_than and older_than not in ("today", "week", "month", "all"):
+        raise HTTPException(status_code=422, detail="older_than must be today, week, month or all")
     query = select(Lead)
     if platform:
         query = query.where(Lead.platform == platform)
@@ -181,13 +241,63 @@ async def clear_leads(
         query = query.where(Lead.has_easy_apply == easy_apply)
     if application_status:
         query = query.where(Lead.application_status == application_status)
+    if older_than and older_than != "all":
+        cutoff = _age_cutoff(older_than)
+        if cutoff is not None:
+            query = query.where(Lead.created_at < cutoff)
     result = await db.execute(query)
     leads = result.scalars().all()
     count = len(leads)
+
+    # Backup batch first (24h retention) so the delete is undoable.
+    batch_id = uuid.uuid4().hex
+    if leads:
+        prune_before = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=1)
+        await db.execute(DeletedLeadBackup.__table__.delete().where(DeletedLeadBackup.deleted_at < prune_before))
+        for lead in leads:
+            db.add(DeletedLeadBackup(
+                batch_id=batch_id,
+                lead_id=lead.id,
+                payload_json=json.dumps(_serialize_lead(lead), ensure_ascii=False, default=str),
+            ))
+        await db.flush()
     for lead in leads:
         await db.delete(lead)
     await db.commit()
-    return {"status": "deleted", "count": count}
+    return {"status": "deleted", "count": count, "batch_id": batch_id if count else None, "older_than": older_than}
+
+
+class UndoDeleteRequest(BaseModel):
+    batch_id: str = ""
+
+
+@router.post("/undo-delete")
+async def undo_delete(req: UndoDeleteRequest, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    if not (req.batch_id or "").strip():
+        raise HTTPException(status_code=422, detail="batch_id is required")
+    result = await db.execute(
+        select(DeletedLeadBackup).where(DeletedLeadBackup.batch_id == req.batch_id).order_by(DeletedLeadBackup.lead_id)
+    )
+    backups = result.scalars().all()
+    if not backups:
+        raise HTTPException(status_code=404, detail="Nothing to undo for this batch (already restored or expired).")
+    existing_ids = {
+        row[0] for row in (await db.execute(select(Lead.id).where(Lead.id.in_([b.lead_id for b in backups])))).all()
+    }
+    restored = 0
+    for backup in backups:
+        if backup.lead_id in existing_ids:
+            continue
+        try:
+            payload = json.loads(backup.payload_json)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        db.add(_deserialize_lead(payload))
+        restored += 1
+    for backup in backups:
+        await db.delete(backup)
+    await db.commit()
+    return {"status": "restored", "count": restored, "batch_id": req.batch_id}
 
 @router.patch("/{lead_id}", response_model=LeadOut)
 async def update_lead(lead_id: int, data: LeadUpdate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):

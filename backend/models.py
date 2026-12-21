@@ -190,6 +190,19 @@ class LeadApplicationStatus:
     FAILED = "failed"
 
 
+class DeletedLeadBackup(Base):
+    """Snapshot of bulk-deleted leads, kept 24h so a delete can be undone."""
+    __tablename__ = "deleted_lead_backups"
+    __table_args__ = (
+        Index("idx_deleted_lead_backups_batch", "batch_id"),
+    )
+    id = Column(Integer, primary_key=True, index=True)
+    batch_id = Column(String, nullable=False, index=True)
+    lead_id = Column(Integer, nullable=False)
+    payload_json = Column(Text, nullable=False)
+    deleted_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
 class BulkCampaign(Base):
     __tablename__ = "bulk_campaigns"
     __table_args__ = (

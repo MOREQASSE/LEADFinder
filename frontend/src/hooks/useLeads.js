@@ -31,6 +31,9 @@ export function useLeads(filters = {}) {
 
   React.useEffect(() => {
     fetchLeads()
+    const onRefresh = () => fetchLeads()
+    window.addEventListener('leadfinder:refresh-leads', onRefresh)
+    return () => window.removeEventListener('leadfinder:refresh-leads', onRefresh)
   }, [fetchLeads])
 
   const updateLead = async (id, data) => {
