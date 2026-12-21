@@ -6,11 +6,15 @@ Sending reuses utils.email_sender (Gmail SMTP + app password from Settings,
 hourly/daily rate limits) via send_bulk_email (multipart alternative).
 """
 import asyncio
+import base64
+import binascii
 import html as html_lib
 import json
+import mimetypes
 import re
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
@@ -31,6 +35,48 @@ router = APIRouter(prefix="/api/bulk-email", tags=["bulk-email"])
 _TOKEN_RE = re.compile(r"\{\{\s*([a-zA-Z0-9_]+)\s*\}\}")
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _MODES = ("plain", "designed", "html")
+
+UPLOAD_DIR = Path(__file__).resolve().parent.parent.parent / "uploads" / "bulk_attachments"
+MAX_ATTACHMENTS = 10
+MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
+MAX_ATTACHMENTS_TOTAL_BYTES = 20 * 1024 * 1024
+
+
+def _sanitize_filename(name: str) -> str:
+    base = Path(str(name or "")).name
+    base = re.sub(r"[\x00-\x1f\x7f/\\]", "_", base).strip(" .")
+    return base[:120] or "attachment"
+
+
+def _decode_attachments(raw_list):
+    """Validate + decode frontend attachment payloads.
+    Returns [(filename, bytes, content_type)]. Raises 422 on any problem."""
+    items = raw_list or []
+    if len(items) > MAX_ATTACHMENTS:
+        raise HTTPException(status_code=422, detail=f"Maximum {MAX_ATTACHMENTS} attachments per email.")
+    decoded = []
+    total = 0
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        filename = _sanitize_filename(str(item.get("filename") or "attachment"))
+        b64 = str(item.get("content_base64") or "")
+        if "," in b64 and b64.startswith("data:"):
+            b64 = b64.split(",", 1)[1]
+        try:
+            data = base64.b64decode(b64, validate=True)
+        except (binascii.Error, ValueError):
+            raise HTTPException(status_code=422, detail=f"Attachment '{filename}' is not valid base64 data.")
+        if not data:
+            continue
+        if len(data) > MAX_ATTACHMENT_BYTES:
+            raise HTTPException(status_code=422, detail=f"Attachment '{filename}' exceeds 8 MB.")
+        total += len(data)
+        if total > MAX_ATTACHMENTS_TOTAL_BYTES:
+            raise HTTPException(status_code=422, detail="Total attachments exceed 20 MB.")
+        ctype = str(item.get("content_type") or "") or mimetypes.guess_type(filename)[0] or "application/octet-stream"
+        decoded.append((filename, data, ctype))
+    return decoded
 
 
 _NULL_LIKE = {"", "null", "none", "n/a", "na", "-", "_", "\u2014", "\u2013", "nil", "undefined"}
@@ -205,12 +251,19 @@ async def generate_email_content(data: GenerateRequest, db: AsyncSession = Depen
     return out
 
 
+class AttachmentIn(BaseModel):
+    filename: str = ""
+    content_base64: str = ""
+    content_type: str = ""
+
+
 class TestSendRequest(BaseModel):
     to: str = ""
     subject_template: str = ""
     text_template: str = ""
     html_template: str = ""
     sample_vars: dict = {}
+    attachments: list = []
 
 
 @router.post("/test")
@@ -226,7 +279,8 @@ async def test_send(data: TestSendRequest, db: AsyncSession = Depends(get_db), c
     if html_body and not text_body.strip():
         from scrapers.jobposting import html_to_text
         text_body = html_to_text(html_body)
-    ok, msg = await send_bulk_email(to, subject, text_body, html_body, db)
+    attachments = _decode_attachments(data.attachments)
+    ok, msg = await send_bulk_email(to, subject, text_body, html_body, db, attachments=attachments or None)
     if not ok:
         raise HTTPException(status_code=502, detail=msg)
     return {"sent": True, "to": to}
@@ -245,11 +299,23 @@ class CampaignCreateRequest(BaseModel):
     subject_template: str = ""
     text_template: str = ""
     html_template: str = ""
+    attachments: list = []
     recipients: list = []
 
 
 def _serialize_campaign(c: BulkCampaign) -> dict:
+    try:
+        attachments_meta = json.loads(c.attachments_json or "[]")
+        if not isinstance(attachments_meta, list):
+            attachments_meta = []
+    except (json.JSONDecodeError, TypeError):
+        attachments_meta = []
+    attachments = [
+        {"filename": a.get("filename", ""), "size": a.get("size", 0), "content_type": a.get("content_type", "")}
+        for a in attachments_meta if isinstance(a, dict)
+    ]
     return {
+        "attachments": attachments,
         "id": c.id,
         "name": c.name or "",
         "mode": c.mode,
@@ -273,6 +339,20 @@ async def _run_campaign(campaign_id: int):
         await db.commit()
         sender_values = await _sender_values(db, campaign.user_id)
         rate_limited = False
+
+        # Load campaign attachments once (persisted files survive resumes).
+        attachments = []
+        try:
+            meta = json.loads(campaign.attachments_json or "[]")
+        except (json.JSONDecodeError, TypeError):
+            meta = []
+        for item in meta if isinstance(meta, list) else []:
+            try:
+                path = Path(item.get("path") or "")
+                if path.exists():
+                    attachments.append((item.get("filename") or path.name, path.read_bytes(), item.get("content_type") or None))
+            except Exception as e:
+                print(f"BulkEmail: could not read attachment {item}: {e}")
 
         while True:
             result = await db.execute(
@@ -304,7 +384,7 @@ async def _run_campaign(campaign_id: int):
                     from scrapers.jobposting import html_to_text
                     text_body = html_to_text(html_body)
 
-            ok, msg = await send_bulk_email(recipient.email, subject, text_body, html_body, db)
+            ok, msg = await send_bulk_email(recipient.email, subject, text_body, html_body, db, attachments=attachments or None)
             if ok:
                 recipient.status = "sent"
                 recipient.sent_at = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -346,6 +426,8 @@ async def create_campaign(data: CampaignCreateRequest, background_tasks: Backgro
     if len(recipients_in) > 500:
         raise HTTPException(status_code=422, detail="Maximum 500 recipients per campaign.")
 
+    decoded_attachments = _decode_attachments(data.attachments)
+
     campaign = BulkCampaign(
         user_id=current_user.id,
         name=(data.name or "").strip()[:120] or None,
@@ -354,6 +436,7 @@ async def create_campaign(data: CampaignCreateRequest, background_tasks: Backgro
         subject_template=data.subject_template,
         text_template=data.text_template or "",
         html_template=data.html_template or None,
+        attachments_json="[]",
         total=len(recipients_in),
         sent_count=0,
         failed_count=0,
@@ -361,6 +444,22 @@ async def create_campaign(data: CampaignCreateRequest, background_tasks: Backgro
     )
     db.add(campaign)
     await db.flush()
+
+    if decoded_attachments:
+        camp_dir = UPLOAD_DIR / str(campaign.id)
+        camp_dir.mkdir(parents=True, exist_ok=True)
+        meta = []
+        for idx, (filename, blob, ctype) in enumerate(decoded_attachments):
+            stored_name = f"{idx}_{filename}"
+            stored_path = camp_dir / stored_name
+            stored_path.write_bytes(blob)
+            meta.append({
+                "filename": filename,
+                "size": len(blob),
+                "content_type": ctype,
+                "path": str(stored_path),
+            })
+        campaign.attachments_json = json.dumps(meta, ensure_ascii=False)
     for r in recipients_in:
         if not isinstance(r, dict):
             continue

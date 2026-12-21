@@ -156,6 +156,8 @@ export default function BulkEmailPage() {
 
   const [customVars, setCustomVars] = React.useState([])
   const [fallbacks, setFallbacks] = React.useState({})
+  const [attachments, setAttachments] = React.useState([]) // [{id,name,size,type,base64}]
+  const attachInputRef = React.useRef(null)
   const [mode, setMode] = React.useState('plain')
   const [subject, setSubject] = React.useState('')
   const [plainBody, setPlainBody] = React.useState('')
@@ -441,6 +443,58 @@ export default function BulkEmailPage() {
     }
   }
 
+  // ---------- attachments ----------
+  const MAX_ATTACHMENTS = 10
+  const MAX_FILE_BYTES = 8 * 1024 * 1024
+  const MAX_TOTAL_BYTES = 20 * 1024 * 1024
+
+  const formatSize = (bytes) => {
+    if (bytes < 1024) return `${bytes} B`
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  }
+  const attachmentIcon = (name, type) => {
+    const ext = (name.split('.').pop() || '').toLowerCase()
+    if (ext === 'pdf' || type === 'application/pdf') return 'fa-file-pdf'
+    if (['doc', 'docx'].includes(ext)) return 'fa-file-word'
+    if (['xls', 'xlsx', 'csv'].includes(ext)) return 'fa-file-excel'
+    if (type.startsWith('image/')) return 'fa-file-image'
+    if (type.startsWith('text/')) return 'fa-file-lines'
+    return 'fa-file'
+  }
+  const readAsBase64 = (file) => new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).split(',', 2)[1] || '')
+    reader.onerror = () => reject(new Error('read failed'))
+    reader.readAsDataURL(file)
+  })
+  const addAttachments = async (fileList) => {
+    const files = [...(fileList || [])]
+    if (!files.length) return
+    if (attachments.length + files.length > MAX_ATTACHMENTS) {
+      toast.error(`Maximum ${MAX_ATTACHMENTS} attachments per email.`)
+      return
+    }
+    const currentTotal = attachments.reduce((s, a) => s + a.size, 0)
+    const newTotal = files.reduce((s, f) => s + f.size, 0)
+    for (const f of files) {
+      if (f.size > MAX_FILE_BYTES) { toast.error(`"${f.name}" exceeds 8 MB.`); return }
+    }
+    if (currentTotal + newTotal > MAX_TOTAL_BYTES) { toast.error('Total attachments exceed 20 MB.'); return }
+    try {
+      const loaded = []
+      for (const f of files) {
+        loaded.push({ id: nextId(), name: f.name, size: f.size, type: f.type || '', base64: await readAsBase64(f) })
+      }
+      setAttachments(prev => [...prev, ...loaded])
+      toast.success(`${loaded.length} attachment${loaded.length === 1 ? '' : 's'} added`)
+    } catch (e) {
+      toast.error('Failed to read attachment file(s).')
+    }
+  }
+  const removeAttachment = (id) => setAttachments(prev => prev.filter(a => a.id !== id))
+  const attachmentPayload = () => attachments.map(a => ({ filename: a.name, content_base64: a.base64, content_type: a.type }))
+
   // ---------- variable values / rendering ----------
   const customDefaults = React.useMemo(() => {
     const o = {}
@@ -616,6 +670,7 @@ export default function BulkEmailPage() {
         text_template: effectiveText(),
         html_template: effectiveHtml(),
         sample_vars: sampleRecipient ? sampleRecipient.vars : {},
+        attachments: attachmentPayload(),
       })
       setTestSent(true)
       toast.success(`Test email sent to ${testTo} — check your inbox`)
@@ -635,6 +690,7 @@ export default function BulkEmailPage() {
         subject_template: subject,
         text_template: effectiveText(),
         html_template: effectiveHtml(),
+        attachments: attachmentPayload(),
         recipients: selectedRecipients.map(recipientPayload),
       })
       setCampaign(res.data)
@@ -1103,6 +1159,53 @@ export default function BulkEmailPage() {
             )}
           </div>
         </div>
+
+        {/* Attachments */}
+        <div className="mt-5 border-t-[3px] border-black pt-4">
+          <div className="flex items-center justify-between gap-3 flex-wrap mb-2.5">
+            <p className="text-[11px] font-black uppercase tracking-widest text-gray-800 flex items-center gap-2">
+              <i className="fa-solid fa-paperclip text-orange-500"></i>
+              Attachments
+              <span className="normal-case font-bold text-gray-400 tracking-normal">— sent with every email (e.g. your CV)</span>
+              {attachments.length > 0 && (
+                <span className="bg-orange-500 text-white px-1.5 py-0.5 text-[9px]">{attachments.length} file{attachments.length === 1 ? '' : 's'}</span>
+              )}
+            </p>
+            <label className="bg-white border-2 border-black text-[11px] font-black uppercase tracking-wider px-3 py-1.5 hover:text-orange-600 shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] cursor-pointer flex items-center gap-1.5">
+              <i className="fa-solid fa-plus"></i>Add files
+              <input
+                ref={attachInputRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={(e) => { addAttachments(e.target.files); e.target.value = '' }}
+              />
+            </label>
+          </div>
+          {attachments.length === 0 ? (
+            <p className="text-[11px] font-bold text-gray-400">
+              No attachments yet. PDFs, Word documents and images work — up to 10 files, 8 MB each, 20 MB total.
+            </p>
+          ) : (
+            <div className="space-y-1.5">
+              {attachments.map(a => (
+                <div key={a.id} className="flex items-center gap-2.5 bg-[#f5f0eb] border-2 border-black px-3 py-2">
+                  <span className="w-8 h-8 bg-white border-2 border-black flex items-center justify-center shrink-0">
+                    <i className={`fa-solid ${attachmentIcon(a.name, a.type)} text-orange-500`}></i>
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-xs font-bold text-gray-900 truncate">{a.name}</span>
+                    <span className="block text-[10px] font-bold text-gray-400">{formatSize(a.size)}{a.type ? ` · ${a.type}` : ''}</span>
+                  </span>
+                  <button type="button" onClick={() => removeAttachment(a.id)}
+                    className="text-gray-400 hover:text-red-500 px-1.5 py-1 shrink-0" title="Remove attachment">
+                    <i className="fa-solid fa-xmark"></i>
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </StepCard>
 
       {/* Step 3: Design */}
@@ -1289,6 +1392,12 @@ export default function BulkEmailPage() {
         <div className="border-2 border-black bg-[#f5f0eb] px-4 py-3 mb-4">
           <p className="text-[11px] font-bold text-gray-600 truncate"><span className="font-black text-gray-800">Subject preview:</span> {subjectPreview || '(empty)'}</p>
           <p className="text-[11px] font-bold text-gray-500 truncate mt-1"><span className="font-black text-gray-800">First recipient:</span> {sampleValues.email || '—'} · {sampleValues.company_name || sampleValues.person_name || 'no company/person data'}</p>
+          {attachments.length > 0 && (
+            <p className="text-[11px] font-bold text-gray-600 truncate mt-1">
+              <i className="fa-solid fa-paperclip text-orange-500 mr-1.5"></i>
+              {attachments.length} attachment{attachments.length === 1 ? '' : 's'}: {attachments.map(a => `${a.name} (${formatSize(a.size)})`).join(' · ')}
+            </p>
+          )}
         </div>
         <div className="flex flex-col sm:flex-row gap-3 sm:items-end">
           <div className="flex-1">

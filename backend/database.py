@@ -40,6 +40,7 @@ MIGRATIONS = [
     "CREATE INDEX IF NOT EXISTS idx_notifications_user_id ON notifications(user_id)",
     "CREATE TABLE IF NOT EXISTS contact_spares (id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id INTEGER NOT NULL REFERENCES leads(id), name VARCHAR NOT NULL, title VARCHAR, profile_url VARCHAR NOT NULL, source VARCHAR, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)",
     "CREATE INDEX IF NOT EXISTS idx_contact_spares_lead_id ON contact_spares(lead_id)",
+    "ALTER TABLE bulk_campaigns ADD COLUMN attachments_json TEXT DEFAULT '[]'",
 ]
 
 async def init_db():

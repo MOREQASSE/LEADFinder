@@ -204,6 +204,7 @@ class BulkCampaign(Base):
     subject_template = Column(Text, nullable=False, default="")
     text_template = Column(Text, nullable=False, default="")
     html_template = Column(Text, nullable=True)
+    attachments_json = Column(Text, nullable=False, default="[]")  # [{filename,size,content_type,path}]
     total = Column(Integer, default=0)
     sent_count = Column(Integer, default=0)
     failed_count = Column(Integer, default=0)

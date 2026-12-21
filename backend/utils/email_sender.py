@@ -66,9 +66,11 @@ async def log_send(db: AsyncSession):
         db.add(Setting(key=SEND_LOG_KEY, value=json.dumps(log)))
     await db.commit()
 
-async def send_bulk_email(to: str, subject: str, text_body: str, html_body: str | None, db: AsyncSession) -> tuple[bool, str]:
+async def send_bulk_email(to: str, subject: str, text_body: str, html_body: str | None, db: AsyncSession, attachments=None) -> tuple[bool, str]:
     """Bulk sender: proper multipart/alternative (plain always present,
     HTML part when provided) — better deliverability than HTML-only.
+    attachments: optional list of (filename, bytes, content_type|None);
+    when present the alternative part is wrapped in multipart/mixed.
     Reuses the same Gmail credentials and hourly/daily rate-limit log."""
     creds = await get_gmail_credentials(db)
     if not creds:
@@ -81,13 +83,30 @@ async def send_bulk_email(to: str, subject: str, text_body: str, html_body: str 
         return False, msg
 
     try:
-        msg_obj = MIMEMultipart("alternative")
+        alt = MIMEMultipart("alternative")
+        alt.attach(MIMEText(text_body or "", "plain", "utf-8"))
+        if html_body:
+            alt.attach(MIMEText(html_body, "html", "utf-8"))
+
+        if attachments:
+            from email import encoders
+            from email.mime.base import MIMEBase
+            import mimetypes
+            msg_obj = MIMEMultipart("mixed")
+            msg_obj.attach(alt)
+            for filename, data, ctype in attachments:
+                maintype, _, subtype = (ctype or mimetypes.guess_type(filename)[0] or "application/octet-stream").partition("/")
+                part = MIMEBase(maintype or "application", subtype or "octet-stream")
+                part.set_payload(data)
+                encoders.encode_base64(part)
+                part.add_header("Content-Disposition", "attachment", filename=filename)
+                msg_obj.attach(part)
+        else:
+            msg_obj = alt
+
         msg_obj["From"] = email_addr
         msg_obj["To"] = to
         msg_obj["Subject"] = subject
-        msg_obj.attach(MIMEText(text_body or "", "plain", "utf-8"))
-        if html_body:
-            msg_obj.attach(MIMEText(html_body, "html", "utf-8"))
 
         with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as server:
             server.login(email_addr, app_password)
