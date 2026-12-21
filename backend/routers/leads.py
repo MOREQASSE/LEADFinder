@@ -357,10 +357,21 @@ async def scrape_leads(
                     error=f"Unknown or disabled platform: {name}",
                 ))
     
+    from scrapers.runner import run_platform_isolated
     for scraper_class, platform_name in scrapers_to_run:
         try:
-            scraper = scraper_class(db)
-            leads = await scraper.scrape()
+            # Fresh subprocess per platform: a scraper crash/OOM/hang can
+            # never take down the API (this was killing the backend mid-run).
+            isolated = await run_platform_isolated(platform_name)
+            if isolated.error:
+                results.append(ScrapeResult(
+                    platform=platform_name,
+                    leads_found=0,
+                    new_leads=0,
+                    error=isolated.error,
+                ))
+                continue
+            leads = isolated.leads
             
             new_leads = []
             for sl in leads:

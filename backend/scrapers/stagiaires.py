@@ -27,7 +27,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from scrapers.base import BaseScraper, ScrapedLead, _term_in, fold_text, passes_domain_gate, domain_token_counts, core_domain_tokens, _title_token_set, _token_hit, _norm_token, PRECISE_SINGLES
+from scrapers.base import BaseScraper, ScrapedLead, _term_in, fold_text, passes_domain_gate, domain_token_counts, core_domain_tokens, _title_token_set, _token_hit, _norm_token, PRECISE_SINGLES, is_connection_error
 from scrapers.jobposting import (
     parse_jobposting, html_to_text, ld_company, ld_location,
     ld_employment_type, ld_salary, parse_mad_salary, looks_like_challenge,
@@ -176,6 +176,7 @@ class StagiairesScraper(BaseScraper):
 
             # --- Details: JSON-LD, authoritative re-verify ---
             attempts = 0
+            conn_failures = 0
             seen_title_company = set()
             for loc, _lastmod in entries:
                 if len(leads) >= max_details or attempts >= max_attempts:
@@ -187,6 +188,7 @@ class StagiairesScraper(BaseScraper):
                     if resp.status_code != 200:
                         continue
                     html = resp.text
+                    conn_failures = 0
                     if looks_like_challenge(html[:4000]):
                         print("Stagiaires: detail looks like a challenge page, skipping")
                         continue
@@ -253,7 +255,11 @@ class StagiairesScraper(BaseScraper):
                         budget_currency=bcurr,
                     ))
                 except Exception as e:
+                    conn_failures = conn_failures + 1 if is_connection_error(e) else 0
                     print(f"Stagiaires: detail error {loc}: {e}")
+                    if conn_failures >= 5:
+                        print("Stagiaires: DNS/connection failing repeatedly — aborting run cleanly")
+                        break
                     continue
                 await asyncio.sleep(random.uniform(0.3, 0.8))
 

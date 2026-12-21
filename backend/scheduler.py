@@ -1,38 +1,47 @@
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from database import async_session
 from models import Lead
-from scrapers.reddit import RedditScraper
-from scrapers.craigslist import CraigslistScraper
-from scrapers.mastodon import MastodonScraper
-from scrapers.indeed import IndeedScraper
-from scrapers.hackernews import HackerNewsScraper
-from scrapers.google_alerts import GoogleAlertsScraper
-from scrapers.lionbridge import LionbridgeScraper
-from scrapers.joblia import JobliaScraper
-from scrapers.stagiaires import StagiairesScraper
-from scrapers.remoteok import RemoteOKScraper
-from scrapers.remotive import RemotiveScraper
-from scrapers.weworkremotely import WeWorkRemotelyScraper
-from scrapers.rekrute import RekruteScraper
-from scrapers.anapec import AnapecScraper
 from notifications import notify_new_lead
 from utils.ranking import calculate_rank
 from utils.currency import convert_to_mad
 
 scheduler = AsyncIOScheduler()
 
-async def run_scraper(scraper_class, interval_minutes: int):
+# (platform display name, interval minutes) — scrapes run in isolated
+# subprocesses via scrapers.runner, so a hung/OOM scraper cannot kill
+# this scheduler process (or the API).
+JOBS = [
+    ("Reddit", 2),
+    ("Craigslist", 30),
+    ("Mastodon", 5),
+    ("Indeed", 60),
+    ("HackerNews", 60),
+    ("Google Alerts", 360),
+    ("Lionbridge", 60),
+    ("Joblia", 30),
+    ("Stagiaires", 30),
+    ("RemoteOK", 60),
+    ("Remotive", 60),
+    ("WeWorkRemotely", 60),
+    ("Rekrute", 60),
+    ("ANAPEC", 60),
+]
+
+
+async def run_scraper(platform_name: str):
     try:
+        from scrapers.runner import run_platform_isolated
+        result = await run_platform_isolated(platform_name)
+        if result.error:
+            print(f"Scraper {platform_name} error: {result.error}")
+            return
         async with async_session() as db:
-            scraper = scraper_class(db)
-            leads = await scraper.scrape()
             new_leads = []
-            for sl in leads:
-                result = await db.execute(select(Lead).where(Lead.url == sl.url))
-                if result.scalar_one_or_none():
+            for sl in result.leads:
+                existing = await db.execute(select(Lead).where(Lead.url == sl.url))
+                if existing.scalar_one_or_none():
                     continue
                 mad_amount = None
                 if sl.budget_min is not None:
@@ -48,27 +57,15 @@ async def run_scraper(scraper_class, interval_minutes: int):
                 )
                 db.add(lead)
                 new_leads.append(lead)
-            
             if new_leads:
                 await db.commit()
                 for lead in new_leads:
                     await notify_new_lead(lead, db)
     except Exception as e:
-        print(f"Scraper {scraper_class.__name__} error: {e}")
+        print(f"Scraper {platform_name} error: {e}")
+
 
 def start_scheduler():
-    scheduler.add_job(run_scraper, IntervalTrigger(minutes=2), args=[RedditScraper, 2])
-    scheduler.add_job(run_scraper, IntervalTrigger(minutes=30), args=[CraigslistScraper, 30])
-    scheduler.add_job(run_scraper, IntervalTrigger(minutes=5), args=[MastodonScraper, 5])
-    scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[IndeedScraper, 60])
-    scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[HackerNewsScraper, 60])
-    scheduler.add_job(run_scraper, IntervalTrigger(minutes=360), args=[GoogleAlertsScraper, 360])
-    scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[LionbridgeScraper, 60])
-    scheduler.add_job(run_scraper, IntervalTrigger(minutes=30), args=[JobliaScraper, 30])
-    scheduler.add_job(run_scraper, IntervalTrigger(minutes=30), args=[StagiairesScraper, 30])
-    scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[RemoteOKScraper, 60])
-    scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[RemotiveScraper, 60])
-    scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[WeWorkRemotelyScraper, 60])
-    scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[RekruteScraper, 60])
-    scheduler.add_job(run_scraper, IntervalTrigger(minutes=60), args=[AnapecScraper, 60])
+    for platform_name, minutes in JOBS:
+        scheduler.add_job(run_scraper, IntervalTrigger(minutes=minutes), args=[platform_name])
     scheduler.start()

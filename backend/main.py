@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 import subprocess
 import sys
 import asyncio
+import threading
 from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,20 +14,50 @@ from database import init_db
 from routers import auth, leads, replies, settings, dashboard, ai_config, automation, portfolio, experience, bulk_email
 
 _scheduler_proc: subprocess.Popen | None = None
+_scheduler_stop = threading.Event()
+_scheduler_log_fh = None
+
+
+def _spawn_scheduler():
+    """Spawn the scheduler worker with output to a log file (never an
+    undrained PIPE — a full pipe blocks the worker's writes and hangs it)."""
+    global _scheduler_proc, _scheduler_log_fh
+    backend_dir = Path(__file__).resolve().parent
+    logs_dir = backend_dir / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    if _scheduler_log_fh is None:
+        _scheduler_log_fh = open(logs_dir / "scheduler.log", "ab")
+    worker_path = backend_dir / "scrape_worker.py"
+    _scheduler_proc = subprocess.Popen(
+        [sys.executable, str(worker_path)],
+        cwd=str(backend_dir),
+        stdout=_scheduler_log_fh,
+        stderr=_scheduler_log_fh,
+    )
+    print(f"[main] Scheduler worker started (pid={_scheduler_proc.pid})", flush=True)
+    return _scheduler_proc
+
+
+def _scheduler_monitor():
+    """Respawn the scheduler worker if it dies, until shutdown."""
+    while not _scheduler_stop.wait(5):
+        try:
+            if _scheduler_proc is None or _scheduler_proc.poll() is not None:
+                print("[main] Scheduler worker died — respawning", flush=True)
+                _spawn_scheduler()
+        except Exception as e:
+            print(f"[main] Scheduler monitor error: {e}", flush=True)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _scheduler_proc
     await init_db()
-    worker_path = Path(__file__).resolve().parent / "scrape_worker.py"
-    _scheduler_proc = subprocess.Popen(
-        [sys.executable, str(worker_path)],
-        cwd=str(Path(__file__).resolve().parent),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-    )
-    print(f"[main] Scheduler worker started (pid={_scheduler_proc.pid})")
+    _scheduler_stop.clear()
+    _spawn_scheduler()
+    threading.Thread(target=_scheduler_monitor, daemon=True, name="scheduler-monitor").start()
     yield
+    _scheduler_stop.set()
     if _scheduler_proc and _scheduler_proc.poll() is None:
         if sys.platform == "win32":
             _scheduler_proc.kill()
@@ -60,5 +91,6 @@ app.include_router(experience.router)
 app.include_router(bulk_email.router)
 
 @app.get("/api/health")
+@app.get("/health")
 async def health():
     return {"status": "ok", "version": "1.0.0"}

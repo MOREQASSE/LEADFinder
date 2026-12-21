@@ -26,7 +26,7 @@ import httpx
 
 from scrapers.base import (
     BaseScraper, ScrapedLead, _term_in, fold_text, passes_domain_gate,
-    title_looks_internship,
+    title_looks_internship, is_connection_error,
 )
 from scrapers.jobposting import looks_like_challenge
 
@@ -158,12 +158,14 @@ class AnapecScraper(BaseScraper):
             print(f"ANAPEC: {len(offer_ids)} unseen offer(s) on listing page")
 
             seen_title_company = set()
+            conn_failures = 0
             for url in offer_ids[:max_details]:
                 try:
                     resp = await client.get(url)
                     if resp.status_code != 200:
                         continue
                     html = resp.text
+                    conn_failures = 0
                     if looks_like_challenge(html[:4000]):
                         continue
                     parsed = _parse_detail(html)
@@ -211,7 +213,11 @@ class AnapecScraper(BaseScraper):
                         description=description[:5000],
                     ))
                 except Exception as e:
+                    conn_failures = conn_failures + 1 if is_connection_error(e) else 0
                     print(f"ANAPEC: detail error {url}: {e}")
+                    if conn_failures >= 5:
+                        print("ANAPEC: DNS/connection failing repeatedly — aborting run cleanly")
+                        break
                     continue
                 await asyncio.sleep(random.uniform(0.4, 0.9))
 

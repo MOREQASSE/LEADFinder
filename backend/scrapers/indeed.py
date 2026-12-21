@@ -413,10 +413,18 @@ class IndeedScraper(BaseScraper):
                                     print(f"Indeed: detail error ({card.get('job_url')}): {e}")
                                     continue
                         finally:
+                            # Close BOTH: closing only the context leaked the
+                            # Chromium process on every run.
                             if ctx is not None:
-                                await ctx.close()
-                            elif browser is not None:
-                                await browser.close()
+                                try:
+                                    await ctx.close()
+                                except Exception:
+                                    pass
+                            if browser is not None:
+                                try:
+                                    await browser.close()
+                                except Exception:
+                                    pass
                     return leads
 
                 leads_result.extend(loop.run_until_complete(internal_scrape()))

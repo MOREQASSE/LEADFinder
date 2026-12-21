@@ -13,6 +13,22 @@ PRECISE_SINGLES = {
 }
 
 
+_CONN_ERROR_MARKERS = (
+    "getaddrinfo failed", "11001", "nameresolutionerror", "name or service not known",
+    "err_name_not_resolved", "failed to resolve", "could not complete request",
+    "connectionerror", "connecterror", "connection reset", "winerror 10061",
+    "nodename nor servname", "temporary failure in name resolution",
+)
+
+
+def is_connection_error(exc) -> bool:
+    """True for DNS/connect failures (local resolver/socket exhaustion shows
+    up as these across every host at once). Used as a circuit breaker so a
+    platform run aborts cleanly instead of hammering detail pages."""
+    msg = f"{type(exc).__name__} {exc}".lower()
+    return any(m in msg for m in _CONN_ERROR_MARKERS)
+
+
 def fold_text(text: str) -> str:
     """Lowercase + strip accents/diacritics (FR listings write réseau/telecom/
     ingénieur inconsistently; preset terms may use any spelling)."""

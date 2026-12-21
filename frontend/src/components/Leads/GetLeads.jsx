@@ -140,7 +140,19 @@ export default function GetLeads() {
       const controller = new AbortController()
       abortRef.current = controller
       try {
-        const res = await api.post('/leads/scrape', { platforms: [platform] }, { signal: controller.signal })
+        let res
+        try {
+          res = await api.post('/leads/scrape', { platforms: [platform] }, { signal: controller.signal })
+        } catch (firstErr) {
+          // Backend unreachable (e.g. supervisor restarting it after a crash):
+          // wait and retry this platform once instead of failing the whole run.
+          if (!axios.isCancel(firstErr) && !firstErr.response && !stopRef.current) {
+            await new Promise(r => setTimeout(r, 4000))
+            res = await api.post('/leads/scrape', { platforms: [platform] }, { signal: controller.signal })
+          } else {
+            throw firstErr
+          }
+        }
         const result = res.data.results?.[0]
         if (!result) {
           throw new Error(`Unknown or disabled platform: ${platform}`)
