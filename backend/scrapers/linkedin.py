@@ -9,7 +9,7 @@ import threading
 from datetime import datetime
 from typing import List, Optional
 from playwright.async_api import async_playwright
-from scrapers.base import BaseScraper, ScrapedLead
+from scrapers.base import BaseScraper, ScrapedLead, _term_in, fold_text, passes_domain_gate, title_looks_internship
 from sqlalchemy import select
 from models import Lead, Setting # Import models for DB check
 
@@ -56,6 +56,11 @@ class LinkedInScraper(BaseScraper):
                     base_keywords = await self._get_keywords("website,web,developer,designer")
                     mode = await self._get_mode()
                     merged_keywords = await self._get_mode_keywords(base_keywords)
+                    is_custom = await self._has_custom_keywords()
+                    # Custom preset: gate on preset terms only (the board
+                    # carries the mode, the preset carries the domain) —
+                    # never trust LinkedIn relevance alone.
+                    gate_terms = [k.strip().lower() for k in base_keywords if k.strip()] if is_custom else merged_keywords
                     base_exclude = await self._get_exclude("free,cheap")
                     exclude_terms = await self._get_mode_exclude(base_exclude)
                     geo = await self._get_geo_context()
@@ -63,11 +68,12 @@ class LinkedInScraper(BaseScraper):
                     if self.db:
                         pass
                     
-                    target_keywords = merged_keywords[:3]
+                    target_keywords = gate_terms[:3]
                     if mode == "internship_scout" and len(target_keywords) == 3:
-                        target_keywords = merged_keywords[:4]
+                        target_keywords = gate_terms[:4]
                     results = []
                     candidates = [] # All found on board
+                    seen_title_company = set()
                     
                     try:
                         from playwright_stealth import stealth_async
@@ -130,13 +136,22 @@ class LinkedInScraper(BaseScraper):
                                         loc_el = await card.query_selector(".job-search-card__location, .base-search-card__metadata")
 
                                         title = (await title_el.inner_text()).strip() if title_el else "Unknown Job"
-                                        if any(ex in title.lower() for ex in exclude_terms):
+                                        company_text = (await company_el.inner_text()).strip() if company_el else "Unknown"
+                                        location_text = (await loc_el.inner_text()).strip() if loc_el else "Remote"
+                                        card_text = f"{title} {company_text} {location_text}"
+                                        if any(_term_in(card_text, ex) for ex in exclude_terms):
                                             continue
+                                        if not passes_domain_gate(title, card_text, gate_terms, is_custom):
+                                            continue
+                                        dedupe_key = fold_text(title)[:80] + "|" + fold_text(company_text)
+                                        if dedupe_key in seen_title_company:
+                                            continue
+                                        seen_title_company.add(dedupe_key)
 
                                         candidates.append({
                                             'title': title,
-                                            'company': (await company_el.inner_text()).strip() if company_el else "Unknown",
-                                            'location': (await loc_el.inner_text()).strip() if loc_el else "Remote",
+                                            'company': company_text,
+                                            'location': location_text,
                                             'url': link
                                         })
                                     except: continue
@@ -162,7 +177,19 @@ class LinkedInScraper(BaseScraper):
                                 
                                 desc_el = await detail_page.query_selector(".description__text, .show-more-less-html__markup, .job-description")
                                 full_desc = (await desc_el.inner_text()).strip() if desc_el else "No description found."
-                                
+                                if len(full_desc) < 120:
+                                    continue
+                                combined = f"{item['title']}\n{full_desc}"
+                                if any(_term_in(combined, ex) for ex in exclude_terms):
+                                    continue
+                                if not passes_domain_gate(item['title'], full_desc, gate_terms, is_custom):
+                                    continue
+                                is_intern_title = title_looks_internship(item['title'])
+                                if mode == "internship_scout" and not is_intern_title:
+                                    continue
+                                if mode == "job_hunter" and is_intern_title:
+                                    continue
+
                                 results.append(ScrapedLead(
                                     title=item['title'], platform=self.platform_name, url=item['url'],
                                     author=item['company'], description=f"Location: {item['location']}\n\n{full_desc}"

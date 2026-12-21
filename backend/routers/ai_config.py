@@ -131,6 +131,13 @@ _KEYWORD_GENERIC_BAD = {
     "job", "jobs", "hire", "hiring", "work", "career", "employment",
     "opportunity", "opportunities", "emploi", "travail", "poste",
     "position", "any", "all", "the",
+    # Ambiguous singles: valid inside phrases ("réseaux mobiles"), useless and
+    # harmful alone (mobile = app dev, développement = every engineering field).
+    "mobile", "mobiles", "developpement", "integration", "architecture",
+    "conception", "planification", "optimisation", "analyse", "audit",
+    "simulation", "radio", "routers", "switches", "routeurs",
+    "reseau", "reseaux", "telecom", "telecoms", "telecommunications",
+    "network", "security", "securite",
 }
 _KEYWORD_MIN_INCLUDE = 50
 _KEYWORD_MIN_EXCLUDE = 8
@@ -233,7 +240,7 @@ def _kw_build_prompt_compact(goal: str, data: KeywordGenerateRequest, need: int,
         f"include: {need}+ phrases, 1-4 words, same intent. FR+EN, synonyms, abbreviations+expanded, "
         f"word-order variants, singular/plural, recruiter phrasing. Variants must change a DOMAIN word, "
         f"never only country/language/filler words. No accent dupes. No commas in terms. "
-        f"No generic singles (job,hire,work).{extra} exclude: 12+ opposite terms, no overlap."
+        f"No generic/ambiguous singles (job,hire,work,mobile,developpement,integration,reseau,telecom...).{extra} exclude: 12+ SHORT generic blockers (senior, CDI, marketing...), no overlap, no long phrases."
     )
 
 
@@ -344,9 +351,12 @@ def _kw_build_prompt(goal: str, data: KeywordGenerateRequest, existing_include, 
         "only swap country/language/filler words (Maroc, français, anglais, arabe, bilingue, recrutement, recherche, formation...). "
         "Those filler swaps waste slots and make unrelated offers match.\n"
         "2. Do NOT waste slots on accent-only duplicates (the matcher folds accents). Every term must be a real variant.\n"
-        "3. No generic single words alone (job, hire, work, emploi...). No term may contain a comma.\n"
-        "4. \"exclude\": at least 12 short terms for the OPPOSITE intent/level (e.g. for an internship: senior, confirme, CDI, manager, 5+ ans d experience...). "
-        "Exclude terms must NOT overlap include terms.\n"
+        "3. No generic or ambiguous single words alone (job, hire, work, emploi, mobile, développement, intégration, architecture, "
+        "réseau, télécom, network, security...). Every term must be domain-qualified: a field word combined with a level/type/tool/context. "
+        "No term may contain a comma.\n"
+        "4. \"exclude\": at least 12 SHORT generic blocker terms (1-3 words): wrong seniority (senior, confirmé, CDI, temps plein, manager), "
+        "wrong domains (marketing, ressources humaines, commercial, comptabilité...), wrong types. Short generic blockers ONLY — "
+        "never long descriptive phrases, they never match anything. Exclude terms must NOT overlap include terms.\n"
         "5. \"name\": a short preset name in the user's likely language style, no emoji.\n"
         + ("6. \"mode\": one of job_hunter, internship_scout, clients_excavator. \"platforms\": subset of "
            "Reddit, Craigslist, Mastodon, Indeed, HackerNews, Google Alerts, LinkedIn, Lionbridge, Joblia, Stagiaires.\n"

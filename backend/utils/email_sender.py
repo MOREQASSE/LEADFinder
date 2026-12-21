@@ -10,8 +10,8 @@ RATE_LIMIT_KEY = "email_rate_limit_hour"
 RATE_LIMIT_DAILY_KEY = "email_rate_limit_daily"
 SEND_LOG_KEY = "email_send_log"
 
-DEFAULT_HOURLY = 50
-DEFAULT_DAILY = 400
+DEFAULT_HOURLY = 100
+DEFAULT_DAILY = 1000
 
 async def get_gmail_credentials(db: AsyncSession) -> tuple[str, str] | None:
     email = await get_setting(db, "gmail_email", "")

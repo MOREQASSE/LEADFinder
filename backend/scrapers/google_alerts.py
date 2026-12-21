@@ -1,5 +1,5 @@
 from datetime import datetime
-from scrapers.base import BaseScraper, ScrapedLead
+from scrapers.base import BaseScraper, ScrapedLead, _term_in, passes_domain_gate
 
 class GoogleAlertsScraper(BaseScraper):
     def __init__(self, db=None):
@@ -23,7 +23,9 @@ class GoogleAlertsScraper(BaseScraper):
             return leads
         
         keywords = await self._get_keywords("website,web developer,web design,hire,job,internship")
-        exclude = await self._get_exclude("free,cheap,no pay")
+        is_custom = await self._has_custom_keywords()
+        gate_terms = [k.strip().lower() for k in keywords if k.strip()] if is_custom else keywords
+        exclude = await self._get_mode_exclude(await self._get_exclude("free,cheap,no pay"))
         
         try:
             import imaplib
@@ -50,10 +52,10 @@ class GoogleAlertsScraper(BaseScraper):
                     else:
                         body = msg.get_payload(decode=True).decode("utf-8", errors="ignore")
                     
-                    # Filter based on keywords and exclude terms
+                    # Domain gate on subject+body; token-aware excludes.
                     combined = (subject + " " + body).lower()
-                    matches_keyword = any(kw in combined for kw in keywords)
-                    matches_exclude = any(ex in combined for ex in exclude)
+                    matches_keyword = passes_domain_gate(subject, body, gate_terms, is_custom)
+                    matches_exclude = any(_term_in(combined, ex) for ex in exclude)
                     
                     if matches_keyword and not matches_exclude:
                         # Strip HTML from email body

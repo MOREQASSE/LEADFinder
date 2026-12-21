@@ -52,7 +52,7 @@ GENERIC_GATE_TOKENS = {
     "recrutement", "recherche", "recherches", "formation", "formations",
     "poste", "postes", "travail", "mission", "missions", "profil",
     "profils", "candidat", "candidats", "domaine", "domaines",
-    "avance", "avancee",
+    "avance", "avancee", "fil",
     # Place/language words are context, never domain proof. (Folded forms.)
     "maroc", "morocco", "france", "francais", "francaise", "anglais",
     "anglaise", "arabe", "arabic", "english", "french", "bilingue",
@@ -98,7 +98,9 @@ def passes_preset_gate(title: str, text: str, preset_terms, is_custom: bool) -> 
         return True
     if not any(_term_in(text or "", t) for t in preset_terms):
         return False
-    domain = _domain_tokens(preset_terms)
+    # Strong tokens only: weak/generic heads (developpement, integration,
+    # architecture...) appearing in a title must not corroborate a body phrase.
+    domain = _strong_domain_tokens(preset_terms)
     if not domain:
         return True
     title_tokens = _title_token_set(title or "")
@@ -119,6 +121,10 @@ WEAK_GATE_TOKENS = {
     # Generic engineering heads: every field has them (IA, automobile,
     # industriel...), so they never prove the preset's domain alone.
     "ingenierie", "automatisation", "automation", "devops", "informatiques",
+    "mobile", "mobiles", "developpement", "integration", "architecture",
+    "conception", "planification", "optimisation", "analyse", "audit",
+    "capacite", "couverture", "deploiement", "implementation", "planning",
+    "radio", "simulation",
 }
 
 

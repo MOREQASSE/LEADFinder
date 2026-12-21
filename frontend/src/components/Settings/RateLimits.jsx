@@ -26,14 +26,14 @@ export default function RateLimits() {
             <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">Max emails per hour</label>
             <input type="number" min="1" max="100"
               className="w-full bg-[#f5f0eb] border-[3px] border-black px-4 py-3 text-sm font-medium focus:shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] focus:translate-x-[1px] focus:translate-y-[1px] transition-all outline-none"
-              value={getValue('email_rate_limit_hour', '50')}
+              value={getValue('email_rate_limit_hour', '100')}
               onChange={e => setValue('email_rate_limit_hour', String(e.target.value))} />
           </div>
           <div>
             <label className="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">Max emails per day</label>
             <input type="number" min="1" max="1000"
               className="w-full bg-[#f5f0eb] border-[3px] border-black px-4 py-3 text-sm font-medium focus:shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] focus:translate-x-[1px] focus:translate-y-[1px] transition-all outline-none"
-              value={getValue('email_rate_limit_daily', '400')}
+              value={getValue('email_rate_limit_daily', '1000')}
               onChange={e => setValue('email_rate_limit_daily', String(e.target.value))} />
           </div>
         </div>

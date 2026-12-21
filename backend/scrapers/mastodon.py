@@ -1,5 +1,5 @@
 from datetime import datetime
-from scrapers.base import BaseScraper, ScrapedLead
+from scrapers.base import BaseScraper, ScrapedLead, passes_domain_gate
 import re
 
 def strip_html(html):
@@ -72,22 +72,15 @@ class MastodonScraper(BaseScraper):
             )
             
             base_keywords = await self._get_keywords("need,looking for,hire,website,job,internship")
-            if await self._has_custom_keywords():
-                # Hashtag timelines already carry the MODE signal (#stage,
-                # #hiring…); keywords must carry the PRESET signal: preset
-                # terms plus only the precise singles (intern/stage/…).
-                # Broad modifiers re-introduce firehose noise ("entry-level"
-                # matched camera lenses and hockey news).
-                from scrapers.base import PRECISE_SINGLES
-                seen = set()
-                keywords = []
-                for kw in list(base_keywords) + sorted(PRECISE_SINGLES):
-                    k = kw.strip().lower()
-                    if k and k not in seen:
-                        seen.add(k)
-                        keywords.append(k)
+            is_custom = await self._has_custom_keywords()
+            if is_custom:
+                # Hashtag timelines carry the MODE signal; keywords must carry
+                # the PRESET domain signal only. Appending precise singles
+                # (stage/intern) made ANY internship toot pass — removed.
+                keywords = [k.strip().lower() for k in base_keywords if k.strip()]
             else:
                 keywords = await self._get_mode_keywords(base_keywords)
+            max_leads = await self._int_setting("mastodon_max_leads", 30, 1, 200)
             exclude = await self._get_mode_exclude(
                 await self._get_exclude("free,cheap"))
             hashtags = await self._get_hashtags()
@@ -101,16 +94,20 @@ class MastodonScraper(BaseScraper):
             seen_urls: set[str] = set()
             seen_texts: set[str] = set()
             for tag in hashtags:
+                if len(leads) >= max_leads:
+                    break
                 try:
                     results = mastodon.timeline_hashtag(tag, limit=20)
                     for post in results:
-                        content = post.get("content", "").lower()
+                        if len(leads) >= max_leads:
+                            break
+                        clean_content = strip_html(post.get("content", ""))
+                        content = clean_content.lower()
 
-                        # Token-aware: phrases as substrings, single words as
-                        # tokens (so "stage" never matches "staging").
                         from scrapers.base import _term_in
-                        matches_keyword = any(_term_in(content, kw) for kw in keywords)
-                        # Check if should be excluded
+                        matches_keyword = passes_domain_gate(
+                            clean_content[:200], clean_content, keywords, is_custom
+                        )
                         matches_exclude = any(_term_in(content, ex) for ex in exclude)
 
                         if matches_keyword and not matches_exclude:
@@ -124,8 +121,6 @@ class MastodonScraper(BaseScraper):
                                 seen_urls.add(url)
                             if thash:
                                 seen_texts.add(thash)
-                            content = post.get("content", "")
-                            clean_content = strip_html(content)
                             leads.append(ScrapedLead(
                                 title=clean_content[:200],
                                 platform="Mastodon",

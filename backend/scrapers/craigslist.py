@@ -25,7 +25,7 @@ from datetime import datetime
 
 logger = logging.getLogger(__name__)
 
-from scrapers.base import BaseScraper, ScrapedLead
+from scrapers.base import BaseScraper, ScrapedLead, passes_domain_gate
 
 DEFAULT_SITE = "sfbay"
 # Expanded categories to cover Gigs, Services, and Jobs comprehensively
@@ -349,8 +349,11 @@ class CraigslistScraper(BaseScraper):
 
         kw_default = "website,web,developer,designer"
         base_keywords = await self._get_keywords(kw_default)
-        if await self._has_custom_keywords():
-            keywords = await self._get_strict_keywords(base_keywords)
+        is_custom = await self._has_custom_keywords()
+        if is_custom:
+            # Preset terms only (also builds the API query) — precise singles
+            # from strict mode must not pass unrelated gigs.
+            keywords = [k.strip().lower() for k in base_keywords if k.strip()]
         else:
             keywords = await self._get_mode_keywords(base_keywords)
         if not keywords:
@@ -442,7 +445,7 @@ class CraigslistScraper(BaseScraper):
             location = row.get("location", "")
             combined = f"{title_lower} {location.lower()}"
 
-            if not _text_matches_keywords(combined, keywords):
+            if not passes_domain_gate(title, combined, keywords, is_custom):
                 continue
             if _text_matches_exclude(combined, exclude):
                 continue

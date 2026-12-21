@@ -5,7 +5,7 @@ import threading
 from datetime import datetime
 from urllib.parse import urljoin
 
-from scrapers.base import BaseScraper, ScrapedLead
+from scrapers.base import BaseScraper, ScrapedLead, passes_domain_gate
 
 try:
     from playwright_stealth import stealth_async
@@ -42,6 +42,8 @@ class LionbridgeScraper(BaseScraper):
         if not base_keywords:
             base_keywords = ["web developer"]
         keywords = await self._get_mode_keywords(base_keywords)
+        is_custom = await self._has_custom_keywords()
+        gate_terms = [k.strip().lower() for k in base_keywords if k.strip()] if is_custom else keywords
         search_keyword = keywords[0] if keywords else "web developer"
 
         remote_only = False
@@ -177,10 +179,10 @@ class LionbridgeScraper(BaseScraper):
                                     if location:
                                         description = f"Location: {location}\n\n{description}"
 
-                                    # Client-side keyword gate (the list search
-                                    # may or may not have applied).
-                                    hay = f"{title} {location} {description}".lower()
-                                    if not any(kw in hay for kw in keywords):
+                                    # Domain gate (the list search may or may
+                                    # not have applied) — same standard as the
+                                    # other board scrapers.
+                                    if not passes_domain_gate(title, f"{location} {description}", gate_terms, is_custom):
                                         continue
 
                                     leads.append(

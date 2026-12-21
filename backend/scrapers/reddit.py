@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import feedparser
 import httpx
 from bs4 import BeautifulSoup
-from scrapers.base import BaseScraper, ScrapedLead
+from scrapers.base import BaseScraper, ScrapedLead, passes_domain_gate
 
 logger = logging.getLogger(__name__)
 
@@ -49,8 +49,11 @@ class RedditScraper(BaseScraper):
         # ("hiring", "remote", "salary") and the generic fallback list
         # otherwise drown preset terms in noise
         # (measured: 1% preset-keyword match with dilution, Oct 2026).
-        if await self._has_custom_keywords():
-            keywords = await self._get_strict_keywords(preset_keywords)
+        is_custom = await self._has_custom_keywords()
+        if is_custom:
+            # Preset terms only, decided by the domain gate — strict-mode
+            # precise singles (stage/intern) must not pass unrelated posts.
+            keywords = [k.strip().lower() for k in preset_keywords if k.strip()]
         else:
             # Merge, dedupe, preserve order
             seen = set()
@@ -77,7 +80,7 @@ class RedditScraper(BaseScraper):
         all_subs = await self._discover_subreddits(seed_subs)
         logger.info("Scraping %d subreddits: %s with %d keywords", len(all_subs), all_subs, len(keywords))
 
-        return await self._scrape_multi_rss(all_subs, keywords, exclude)
+        return await self._scrape_multi_rss(all_subs, keywords, exclude, is_custom=is_custom)
 
     def _get_subreddits(self, preset: str, custom_subreddits=None) -> list[str]:
         if custom_subreddits:
@@ -184,7 +187,7 @@ class RedditScraper(BaseScraper):
 
     # ── Multi-RSS Scrape ──────────────────────────────────────────
 
-    async def _scrape_multi_rss(self, subreddits: list[str], keywords: list[str], exclude: list[str]) -> list[ScrapedLead]:
+    async def _scrape_multi_rss(self, subreddits: list[str], keywords: list[str], exclude: list[str], is_custom: bool = False) -> list[ScrapedLead]:
         """
         Scrape all subreddits in a SINGLE request using Reddit's multi-RSS
         format: /r/sub1+sub2+sub3/new/.rss?limit=100
@@ -210,7 +213,7 @@ class RedditScraper(BaseScraper):
                     content = self._get_entry_content(entry)
                     combined = (title + " " + content).lower()
 
-                    if not any(_term_in(combined, kw) for kw in keywords):
+                    if not passes_domain_gate(title, content, keywords, is_custom):
                         continue
                     if any(_term_in(combined, ex) for ex in exclude):
                         continue

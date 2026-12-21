@@ -84,6 +84,7 @@ async def init_defaults(db: AsyncSession = Depends(get_db), current_user: User =
         "indeed_headless": "1",
         "indeed_persistent": "0",
         "indeed_proxy": "",
+        "mastodon_max_leads": "30",
         "upwork_rss_url": "",
         "indeed_rss_url": "",
         "craigslist_rss_url": "",
@@ -100,8 +101,8 @@ async def init_defaults(db: AsyncSession = Depends(get_db), current_user: User =
         "reddit_subreddits": "",
         "country": "United States",
         "auto_send_email": "1",
-        "email_rate_limit_hour": "50",
-        "email_rate_limit_daily": "400",
+        "email_rate_limit_hour": "100",
+        "email_rate_limit_daily": "1000",
     }
     for key, value in defaults.items():
         result = await db.execute(select(Setting).where(Setting.key == key))

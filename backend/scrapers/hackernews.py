@@ -1,6 +1,6 @@
 from datetime import datetime
 import feedparser
-from scrapers.base import BaseScraper, ScrapedLead
+from scrapers.base import BaseScraper, ScrapedLead, _term_in, passes_domain_gate
 
 class HackerNewsScraper(BaseScraper):
     def __init__(self, db=None):
@@ -10,11 +10,12 @@ class HackerNewsScraper(BaseScraper):
     async def scrape(self) -> list[ScrapedLead]:
         leads = []
         base_keywords = await self._get_keywords("looking for,need a,hire,website,web dev,freelance,job,internship")
-        if await self._has_custom_keywords():
-            keywords = await self._get_strict_keywords(base_keywords)
+        is_custom = await self._has_custom_keywords()
+        if is_custom:
+            keywords = [k.strip().lower() for k in base_keywords if k.strip()]
         else:
             keywords = await self._get_mode_keywords(base_keywords)
-        exclude = await self._get_exclude("free,cheap,no pay")
+        exclude = await self._get_mode_exclude(await self._get_exclude("free,cheap,no pay"))
         mode = await self._get_mode()
         
         try:
@@ -60,10 +61,10 @@ class HackerNewsScraper(BaseScraper):
                         desc_lower = entry.get("summary", "").lower()
                         combined = title_lower + " " + desc_lower
                         
-                        # Check if matches any keyword
-                        matches_keyword = any(kw in combined for kw in keywords)
-                        # Check if should be excluded
-                        matches_exclude = any(ex in combined for ex in exclude)
+                        # Domain gate (preset terms decide; substring ANY-match
+                        # let unrelated posts through on a single common word).
+                        matches_keyword = passes_domain_gate(entry.title, entry.get("summary", ""), keywords, is_custom)
+                        matches_exclude = any(_term_in(combined, ex) for ex in exclude)
                         
                         if matches_keyword and not matches_exclude:
                             author = entry.get("author_detail", {}).get("name", "") or ""
