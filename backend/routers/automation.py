@@ -15,6 +15,7 @@ from models import Lead, ResumeData, PortfolioProject, User, ContactSpare, Appli
 from schemas import LeadOut, GeneratedDocumentOut
 from auth import get_current_user
 from utils.settings_loader import get_setting
+from osint.board_domains import is_board_domain
 from utils.contact_extractor import extract_contact
 from utils.email_sender import send_email
 from utils.ai_caller import call_ai
@@ -80,6 +81,44 @@ class EmailDraftOut(BaseModel):
 class SendLinkedInDmRequest(BaseModel):
     message: str
 
+BOARD_PLATFORMS = {
+    "stagiaires", "joblia", "rekrute", "anapec", "emploi", "indeed",
+    "remoteok", "remotive", "weworkremotely", "glassdoor", "ziprecruiter",
+}
+
+_POISON_PHONE_SOURCES = {"osint_website", "osint_deep_scrape", "job_posting_page", "website", "deep_scrape"}
+
+
+def _is_board_lead(lead) -> bool:
+    platform = (lead.platform or "").lower()
+    if any(p in platform for p in BOARD_PLATFORMS):
+        return True
+    return is_board_domain(lead.url or "")
+
+
+def _purge_poisoned_contact(lead) -> bool:
+    """Clear contacts previously harvested from a job board's own chrome
+    (board-domain email, or board-lead phone found via website/deep scrape
+    of the posting page). JD-body relays are kept. Returns True if cleared."""
+    board_lead = _is_board_lead(lead)
+    source = (lead.contact_source or "").lower()
+    cleared = False
+    if lead.contact_email and is_board_domain(lead.contact_email) and "jd_body" not in source and "jd" not in source:
+        lead.contact_email = None
+        cleared = True
+    if lead.contact_phone and board_lead and source in _POISON_PHONE_SOURCES:
+        lead.contact_phone = None
+        cleared = True
+    if cleared:
+        if not lead.contact_email and not lead.contact_phone:
+            lead.contact_source = None
+            lead.application_status = "not_attempted"
+        elif not lead.contact_email or not lead.contact_phone:
+            # Source described the cleared field; drop it to avoid mislabeling.
+            lead.contact_source = lead.contact_source if (lead.contact_email and source not in _POISON_PHONE_SOURCES) else None
+    return cleared
+
+
 @router.post("/{lead_id}/extract-contact")
 async def extract_lead_contact(
     lead_id: int,
@@ -90,6 +129,14 @@ async def extract_lead_contact(
     lead = result.scalar_one_or_none()
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
+
+    # 0. Purge poisoned cached contacts (previously harvested from a
+    #    job board's own page) so they are re-hunted cleanly.
+    purged = _purge_poisoned_contact(lead)
+    if purged:
+        await db.commit()
+
+    board_lead = _is_board_lead(lead)
 
     if lead.contact_email:
         return {
@@ -103,12 +150,96 @@ async def extract_lead_contact(
             "elapsed_seconds": 0.0,
         }
 
+    # 0b. Per-company cache: hunt once per company, reuse for every lead.
+    from osint.company_identity import get_cached_company, upsert_company_cache, resolve_company_domain
+    cached_company = await get_cached_company(db, lead.author or "")
+    resolved_domain = None
+    resolved_website = None
+    if cached_company is not None:
+        if cached_company.contact_email or cached_company.contact_phone:
+            lead.contact_email = lead.contact_email or cached_company.contact_email
+            lead.contact_phone = lead.contact_phone or cached_company.contact_phone
+            lead.contact_source = cached_company.source or lead.contact_source
+            if lead.contact_email or lead.contact_phone:
+                lead.application_status = "contact_found"
+            await db.commit()
+            return {
+                "email": lead.contact_email,
+                "phone": lead.contact_phone,
+                "source": lead.contact_source,
+                "confidence": float(cached_company.confidence or 0.8),
+                "verified": bool(cached_company.confidence and cached_company.confidence >= 0.7),
+                "all_findings": [],
+                "method_breakdown": {"company_cache": 1},
+                "elapsed_seconds": 0.0,
+            }
+        resolved_domain = cached_company.domain
+        resolved_website = cached_company.website_url
+        if not resolved_domain:
+            # Negative cache: still honor contacts printed in THIS job text.
+            from osint.engine import extract_jd_findings
+            jd = [f for f in extract_jd_findings(lead.description or "") if f["confidence"] >= 0.4]
+            jd_email = next((f["value"] for f in jd if f["type"] == "email"), None)
+            jd_phone = next((f["value"] for f in jd if f["type"] == "phone"), None)
+            if jd_email:
+                lead.contact_email = jd_email
+                lead.contact_source = "osint_jd_body"
+            if jd_phone:
+                lead.contact_phone = jd_phone
+                if not lead.contact_source:
+                    lead.contact_source = "osint_jd_body"
+            if jd_email or jd_phone:
+                lead.application_status = "contact_found"
+                await db.commit()
+                return {
+                    "email": jd_email,
+                    "phone": jd_phone,
+                    "source": lead.contact_source,
+                    "confidence": 0.85,
+                    "verified": False,
+                    "all_findings": jd,
+                    "method_breakdown": {"jd_body": len(jd), "company_cache_negative": 1},
+                    "elapsed_seconds": 0.0,
+                }
+            lead.application_status = "contact_unavailable"
+            await db.commit()
+            return {
+                "email": None,
+                "phone": None,
+                "source": None,
+                "confidence": 0.0,
+                "verified": False,
+                "all_findings": [],
+                "method_breakdown": {"company_cache_negative": 1},
+                "elapsed_seconds": 0.0,
+            }
+
     extra = {}
     if lead.platform.lower() == "mastodon":
         mastodon_token = await get_setting(db, "mastodon_access_token", "")
         extra["access_token"] = mastodon_token
 
-    email, phone, source = await extract_contact(lead.platform, lead.author, lead.url, extra)
+    # Never fetch the posting page for board leads: its header/footer
+    # chrome is the platform's contact info, not the company's.
+    email = phone = source = None
+    if not board_lead:
+        email, phone, source = await extract_contact(lead.platform, lead.author, lead.url, extra)
+        if email and is_board_domain(email):
+            email = None
+            source = None
+
+    # 0c. Identity first: verify the company's real domain (never a board).
+    if not resolved_domain and (lead.author or "").strip():
+        try:
+            resolved = await asyncio.wait_for(
+                resolve_company_domain(lead.author or "", lead.description or ""),
+                timeout=25,
+            )
+            if resolved.domain:
+                resolved_domain = resolved.domain
+                resolved_website = resolved.website_url
+        except Exception:
+            pass
 
     from osint.engine import run_osint_cascade
     osint_result = None
@@ -117,16 +248,34 @@ async def extract_lead_contact(
             run_osint_cascade(
                 author=lead.author or "",
                 company=lead.author,
-                company_url=lead.url,
+                company_url=None if board_lead else lead.url,
                 page_text=lead.description or "",
                 db=db,
+                company_domain=resolved_domain,
+                company_website=resolved_website,
             ),
-            timeout=45,
+            timeout=60,
         )
     except asyncio.TimeoutError:
         pass
     except Exception:
         pass
+
+    # Persist the hunt outcome per company (positive or honestly negative).
+    if (lead.author or "").strip():
+        try:
+            await upsert_company_cache(
+                db,
+                lead.author,
+                domain=resolved_domain,
+                website_url=resolved_website,
+                contact_email=(osint_result.email if osint_result else None) or email,
+                contact_phone=(osint_result.phone if osint_result else None) or phone,
+                confidence=float(osint_result.confidence) if osint_result else 0.0,
+                source=(f"osint_{osint_result.source}" if osint_result and osint_result.source else (source or "")),
+            )
+        except Exception:
+            pass
 
     if email or phone:
         findings = []

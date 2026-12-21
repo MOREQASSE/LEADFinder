@@ -4,8 +4,10 @@ from bs4 import BeautifulSoup
 from urllib.parse import urljoin, urlparse
 from dataclasses import dataclass
 
+from osint.board_domains import is_board_domain
+
 EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}")
-PHONE_RE = re.compile(r"(?:\+?\d{1,3}[-.\s]?)?\(?\d{2,4}\)?[-.\s]?\d{3,4}[-.\s]?\d{3,4}")
+PHONE_RE = re.compile(r"\+?\d[\d\s().\-]{6,}\d")
 MAILTO_RE = re.compile(r"mailto:([a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,})")
 TEL_RE = re.compile(r"tel:([\d+\-().\s]+)")
 
@@ -44,6 +46,8 @@ def _is_valid_email(email: str) -> bool:
         "akkoma.social", "gotosocial.social", "gnulinux.social",
     }
     lower = email.lower()
+    if is_board_domain(lower):
+        return False
     for j in junk:
         if j in lower:
             return False
@@ -69,8 +73,35 @@ def _find_contact_links(soup: BeautifulSoup, base_url: str) -> list[str]:
     return list(dict.fromkeys(links))[:5]
 
 
+PHONE_LABELS = ("tel", "téléphone", "telephone", "phone", "whatsapp", "contact", "gsm", "mobile", "portable", "fixe", "call", "appeler")
+_WA_RE = re.compile(r"wa\.me/(\d{7,15})")
+_MA_PHONE_RE = re.compile(r"^(?:212|0)?[5-7]\d{8}$")
+
+
+def _phone_acceptable(phone: str, context: str = "") -> bool:
+    """Phones need real evidence: a label next to them, a wa.me/tel link,
+    or a strict Moroccan/international shape. Bare digit blobs (dates,
+    prices, IDs) are rejected."""
+    raw = (phone or "").strip()
+    digits = re.sub(r"\D", "", raw)
+    if not (8 <= len(digits) <= 15):
+        return False
+    ctx = (context or "").lower()
+    if any(label in ctx for label in PHONE_LABELS):
+        return True
+    if _MA_PHONE_RE.match(digits):
+        return True
+    if raw.startswith("+") and digits.startswith("212") and _MA_PHONE_RE.match(digits[3:]):
+        return True
+    if raw.startswith("+") and 10 <= len(digits) <= 15:
+        return True
+    return False
+
+
 def _extract_contacts(html: str, url: str) -> list[ScrapedContact]:
-    """Extract emails and phones from HTML."""
+    """Extract emails and phones from HTML. Board domains yield nothing."""
+    if is_board_domain(url):
+        return []
     contacts = []
     soup = BeautifulSoup(html, "html.parser")
 
@@ -83,13 +114,14 @@ def _extract_contacts(html: str, url: str) -> list[ScrapedContact]:
                     source_url=url,
                     confidence=0.7,
                 ))
-        for phone in PHONE_RE.findall(text):
-            digits = re.sub(r"\D", "", phone)
-            if 7 <= len(digits) <= 15:
+        for m in PHONE_RE.finditer(text):
+            phone = m.group(0)
+            context = text[max(0, m.start() - 40):m.start()]
+            if _phone_acceptable(phone, context):
                 contacts.append(ScrapedContact(
                     phone=phone.strip(),
                     source_url=url,
-                    confidence=0.4,
+                    confidence=0.6 if any(l in context.lower() for l in PHONE_LABELS) else 0.45,
                 ))
 
     for a in soup.find_all("a", href=True):
@@ -103,12 +135,18 @@ def _extract_contacts(html: str, url: str) -> list[ScrapedContact]:
                 ))
         for phone in TEL_RE.findall(href):
             digits = re.sub(r"\D", "", phone)
-            if 7 <= len(digits) <= 15:
+            if 8 <= len(digits) <= 15:
                 contacts.append(ScrapedContact(
                     phone=phone.strip(),
                     source_url=url,
                     confidence=0.8,
                 ))
+        for wa_digits in _WA_RE.findall(href):
+            contacts.append(ScrapedContact(
+                phone=f"+{wa_digits}",
+                source_url=url,
+                confidence=0.85,
+            ))
 
     script_tags = soup.find_all("script", type="application/ld+json")
     for script in script_tags:
@@ -126,7 +164,7 @@ def _extract_contacts(html: str, url: str) -> list[ScrapedContact]:
 
 async def scrape_website(url: str) -> list[ScrapedContact]:
     """Scrape the main page and known contact pages for contact info."""
-    if not url:
+    if not url or is_board_domain(url):
         return []
 
     base = url.rstrip("/")
@@ -175,6 +213,8 @@ async def scrape_website(url: str) -> list[ScrapedContact]:
 async def scrape_with_playwright(url: str) -> list[ScrapedContact]:
     """Scrape a single URL using Playwright with JS rendering.
     Catches emails from JS-rendered content that static HTML misses."""
+    if is_board_domain(url):
+        return []
     try:
         from playwright.async_api import async_playwright
 
@@ -193,6 +233,7 @@ async def scrape_with_playwright(url: str) -> list[ScrapedContact]:
 async def scrape_urls_with_playwright(urls: list[str], max_urls: int = 5) -> list[ScrapedContact]:
     """Scrape multiple URLs (from Google results) using Playwright.
     Renders JS on each page before extracting contacts."""
+    urls = [u for u in urls if u and not is_board_domain(u)]
     if not urls:
         return []
 

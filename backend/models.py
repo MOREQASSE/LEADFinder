@@ -203,6 +203,25 @@ class DeletedLeadBackup(Base):
     deleted_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
+class CompanyProfile(Base):
+    """Verified company identity + contacts, hunted once and reused across
+    every lead of that company."""
+    __tablename__ = "company_profiles"
+    __table_args__ = (
+        Index("idx_company_profiles_key", "company_key", unique=True),
+    )
+    id = Column(Integer, primary_key=True, index=True)
+    company_key = Column(String, nullable=False, index=True)
+    company_name = Column(String, nullable=True)
+    domain = Column(String, nullable=True)
+    website_url = Column(String, nullable=True)
+    contact_email = Column(String, nullable=True)
+    contact_phone = Column(String, nullable=True)
+    confidence = Column(Float, default=0.0)
+    source = Column(String, nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
 class BulkCampaign(Base):
     __tablename__ = "bulk_campaigns"
     __table_args__ = (

@@ -195,7 +195,8 @@ async def extract_jobboard_contact(url: str) -> tuple[str | None, str | None, st
             resp = await client.get(url)
             if resp.status_code == 200:
                 text = BeautifulSoup(resp.text, "html.parser").get_text()[:8000]
-                emails = EMAIL_RE.findall(text)
+                from osint.board_domains import is_board_domain
+                emails = [e for e in EMAIL_RE.findall(text) if not is_board_domain(e)]
                 phones = PHONE_RE.findall(text)
                 email = emails[0] if emails else None
                 phone = phones[0] if phones else None
