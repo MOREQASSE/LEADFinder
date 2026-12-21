@@ -8,6 +8,7 @@ const links = [
   { to: '/tools', label: 'Tools', icon: 'fa-wrench' },
   { to: '/leads', label: 'Leads', icon: 'fa-list' },
   { to: '/maps-leads', label: 'Maps Leads', icon: 'fa-map' },
+  { to: '/bulk-email', label: 'Bulk Email', icon: 'fa-paper-plane' },
   { to: '/profile', label: 'Profile', icon: 'fa-user' },
   { to: '/settings', label: 'Settings', icon: 'fa-gear' },
 ]
@@ -80,7 +81,7 @@ export default function Sidebar({ open, onToggle }) {
           </div>
         )}
         <nav className={`space-y-1.5 mt-6 ${mini ? 'px-0.5' : ''}`}>
-          {links.slice(4, 6).map((link) => (
+          {links.slice(4, 7).map((link) => (
             <NavItem key={link.to} {...link} mini={mini} />
           ))}
         </nav>
@@ -92,7 +93,7 @@ export default function Sidebar({ open, onToggle }) {
           </div>
         )}
         <nav className={`space-y-1.5 mt-6 ${mini ? 'px-0.5' : ''}`}>
-          {links.slice(6).map((link) => (
+          {links.slice(7).map((link) => (
             <NavItem key={link.to} {...link} mini={mini} />
           ))}
         </nav>

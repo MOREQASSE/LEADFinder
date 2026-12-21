@@ -66,6 +66,43 @@ async def log_send(db: AsyncSession):
         db.add(Setting(key=SEND_LOG_KEY, value=json.dumps(log)))
     await db.commit()
 
+async def send_bulk_email(to: str, subject: str, text_body: str, html_body: str | None, db: AsyncSession) -> tuple[bool, str]:
+    """Bulk sender: proper multipart/alternative (plain always present,
+    HTML part when provided) — better deliverability than HTML-only.
+    Reuses the same Gmail credentials and hourly/daily rate-limit log."""
+    creds = await get_gmail_credentials(db)
+    if not creds:
+        return False, "Gmail not configured. Set gmail_email and gmail_app_password in Settings."
+
+    email_addr, app_password = creds
+
+    ok, msg = await check_rate_limits(db)
+    if not ok:
+        return False, msg
+
+    try:
+        msg_obj = MIMEMultipart("alternative")
+        msg_obj["From"] = email_addr
+        msg_obj["To"] = to
+        msg_obj["Subject"] = subject
+        msg_obj.attach(MIMEText(text_body or "", "plain", "utf-8"))
+        if html_body:
+            msg_obj.attach(MIMEText(html_body, "html", "utf-8"))
+
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as server:
+            server.login(email_addr, app_password)
+            server.sendmail(email_addr, to, msg_obj.as_string())
+
+        await log_send(db)
+        return True, "Sent"
+    except smtplib.SMTPAuthenticationError:
+        return False, "Gmail authentication failed. Check app password."
+    except smtplib.SMTPRecipientsRefused:
+        return False, "Recipient refused by server."
+    except Exception as e:
+        return False, f"SMTP error: {str(e)}"
+
+
 async def send_email(to: str, subject: str, html_body: str, db: AsyncSession) -> tuple[bool, str]:
     creds = await get_gmail_credentials(db)
     if not creds:

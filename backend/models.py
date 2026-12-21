@@ -190,6 +190,46 @@ class LeadApplicationStatus:
     FAILED = "failed"
 
 
+class BulkCampaign(Base):
+    __tablename__ = "bulk_campaigns"
+    __table_args__ = (
+        Index("idx_bulk_campaigns_user_id", "user_id"),
+        Index("idx_bulk_campaigns_status", "status"),
+    )
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    name = Column(String, nullable=True)
+    mode = Column(String, nullable=False, default="plain")  # plain | designed | html
+    preset_id = Column(String, nullable=True)
+    subject_template = Column(Text, nullable=False, default="")
+    text_template = Column(Text, nullable=False, default="")
+    html_template = Column(Text, nullable=True)
+    total = Column(Integer, default=0)
+    sent_count = Column(Integer, default=0)
+    failed_count = Column(Integer, default=0)
+    status = Column(String, default="queued")  # queued|sending|done|rate_limited|cancelled|failed
+    error = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class BulkRecipient(Base):
+    __tablename__ = "bulk_recipients"
+    __table_args__ = (
+        Index("idx_bulk_recipients_campaign_id", "campaign_id"),
+        Index("idx_bulk_recipients_status", "status"),
+    )
+    id = Column(Integer, primary_key=True, index=True)
+    campaign_id = Column(Integer, ForeignKey("bulk_campaigns.id"), nullable=False)
+    email = Column(String, nullable=False)
+    vars_json = Column(Text, nullable=False, default="{}")
+    source = Column(String, nullable=True)
+    status = Column(String, default="pending")  # pending|sent|failed|skipped
+    error = Column(Text, nullable=True)
+    sent_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
 class ApplicationLog(Base):
     __tablename__ = "application_logs"
     __table_args__ = (

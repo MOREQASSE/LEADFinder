@@ -14,6 +14,7 @@ import DashboardHome from './components/Dashboard/DashboardHome'
 import ProfilePage from './components/Profile/ProfilePage'
 import SettingsPage from './components/Settings/SettingsPage'
 import ToolsLayout from './components/Tools/ToolsLayout'
+import BulkEmailPage from './components/BulkEmail/BulkEmailPage'
 
 function ProtectedLayout() {
   const { user, loading } = useAuth()
@@ -48,6 +49,7 @@ const router = createBrowserRouter([
       { path: "/settings", element: <SettingsPage /> },
       { path: "/scrape-maps", element: <ScrapeMaps /> },
       { path: "/maps-leads", element: <MapsLeads /> },
+      { path: "/bulk-email", element: <BulkEmailPage /> },
       { path: "/tools", element: <ToolsLayout /> },
     ],
   },
