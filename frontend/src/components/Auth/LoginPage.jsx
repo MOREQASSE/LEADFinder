@@ -1,34 +1,20 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
 
 const features = [
   {
-    icon: (
-      <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-        <path d="M13 8h-2v2H9v2h2v2h2v-2h2v-2h-2V8z" />
-      </svg>
-    ),
+    icon: 'fa-solid fa-magnifying-glass',
     title: 'Smart Lead Discovery',
     desc: 'AI-powered search finds qualified leads across industries. Score, rank, and prioritize with precision.',
   },
   {
-    icon: (
-      <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="2" y="7" width="20" height="14" rx="2" ry="2" />
-        <path d="M16 21V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v16" />
-      </svg>
-    ),
+    icon: 'fa-solid fa-briefcase',
     title: 'Job & Internship Engine',
     desc: 'Automate applications, discover hiring managers, and send personalized connection requests at scale.',
   },
   {
-    icon: (
-      <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
-      </svg>
-    ),
+    icon: 'fa-solid fa-map-location-dot',
     title: 'Maps Data Scraper',
     desc: 'Extract business intelligence from Google Maps. Build targeted lead lists from real-world locations.',
   },
@@ -42,12 +28,48 @@ const rightFeatures = [
   'Smart resume matching',
 ]
 
+const PLATFORM_TICKER = [
+  'JOBLIA', 'STAGIAIRES', 'REKRUTE', 'ANAPEC', 'LINKEDIN', 'INDEED', 'REMOTEOK',
+  'REMOTIVE', 'WEWORKREMOTELY', 'REDDIT', 'MASTODON', 'HACKERNEWS', 'CRAIGSLIST',
+  'LIONBRIDGE', 'GOOGLE ALERTS', 'GOOGLE MAPS',
+]
+
+const STATS = [
+  { value: '15+', label: 'Platforms Scraped' },
+  { value: '100', label: 'Keywords / Preset' },
+  { value: '7', label: 'Built-in Presets' },
+  { value: '18', label: 'Free Tools' },
+]
+
 const testimonial = {
   quote: "LEADFinder cut my lead research time by 80%. The LinkedIn automation is a game-changer for outreach.",
   name: 'Mohammed Reqasse',
   role: 'Network Engineer, Morocco',
-  initials: 'AC',
+  initials: 'MR',
 }
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+const REMEMBER_KEY = 'leadfinder_remember_email'
+
+function passwordChecks(pw) {
+  return [
+    { label: '8+ characters', ok: pw.length >= 8 },
+    { label: '12+ characters', ok: pw.length >= 12 },
+    { label: 'Mixed case', ok: /[a-z]/.test(pw) && /[A-Z]/.test(pw) },
+    { label: 'Number or symbol', ok: /\d|[^A-Za-z0-9]/.test(pw) },
+  ]
+}
+
+function strengthOf(pw) {
+  if (!pw) return 0
+  const checks = passwordChecks(pw)
+  let score = checks.filter(c => c.ok).length
+  if (pw.length >= 8 && score < 2) score = 2
+  return Math.min(score, 4)
+}
+
+const STRENGTH_LABELS = ['', 'Weak', 'Fair', 'Good', 'Strong']
+const STRENGTH_COLORS = ['bg-gray-200', 'bg-red-500', 'bg-orange-500', 'bg-amber-400', 'bg-green-600']
 
 export default function LoginPage() {
   const { login, register, loading } = useAuth()
@@ -57,30 +79,131 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
   const [error, setError] = useState('')
+  const [shakeNonce, setShakeNonce] = useState(0)
+  const [fieldErrors, setFieldErrors] = useState({})
   const [showPassword, setShowPassword] = useState(false)
+  const [capsOn, setCapsOn] = useState(false)
+  const [remember, setRemember] = useState(false)
+  const [success, setSuccess] = useState(false)
   const [visible, setVisible] = useState(false)
   const [agreed, setAgreed] = useState(false)
   const [showPolicy, setShowPolicy] = useState(false)
+  const [serverOnline, setServerOnline] = useState(null)
   const containerRef = useRef(null)
+  const firstFieldRef = useRef(null)
+  const policyCloseRef = useRef(null)
 
+  useEffect(() => { setVisible(true) }, [])
+
+  // Prefill remembered email (sign-in convenience, never the password).
   useEffect(() => {
-    setVisible(true)
+    try {
+      const saved = localStorage.getItem(REMEMBER_KEY)
+      if (saved) { setEmail(saved); setRemember(true) }
+    } catch { /* private mode */ }
   }, [])
+
+  // Live local-server status (real signal, polled quietly).
+  useEffect(() => {
+    let alive = true
+    const check = async () => {
+      try {
+        const r = await fetch('/api/health')
+        if (alive) setServerOnline(r.ok)
+      } catch {
+        if (alive) setServerOnline(false)
+      }
+    }
+    check()
+    const t = setInterval(check, 15000)
+    return () => { alive = false; clearInterval(t) }
+  }, [])
+
+  // Autofocus the first field whenever the mode switches.
+  useEffect(() => {
+    const t = setTimeout(() => firstFieldRef.current?.focus(), 60)
+    return () => clearTimeout(t)
+  }, [isRegistering])
+
+  // Escape closes the policy modal; focus its close button on open.
+  useEffect(() => {
+    if (!showPolicy) return undefined
+    policyCloseRef.current?.focus()
+    const onKey = (e) => { if (e.key === 'Escape') setShowPolicy(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [showPolicy])
+
+  const checks = passwordChecks(password)
+  const strength = strengthOf(password)
+
+  const validate = useCallback(() => {
+    const errs = {}
+    if (isRegistering && name.trim().length < 2) errs.name = 'Enter your full name (at least 2 characters).'
+    if (!EMAIL_RE.test(email.trim())) errs.email = 'That email doesn’t look complete — check for typos.'
+    if (!password) errs.password = 'Enter your password.'
+    else if (isRegistering && password.length < 8) errs.password = 'Use at least 8 characters for a new account.'
+    setFieldErrors(errs)
+    return Object.keys(errs).length === 0
+  }, [isRegistering, name, email, password])
+
+  const failWith = (msg) => {
+    setError(msg)
+    setShakeNonce(n => n + 1)
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
+    if (!validate()) {
+      setShakeNonce(n => n + 1)
+      firstFieldRef.current?.focus()
+      return
+    }
+    if (isRegistering && !agreed) {
+      failWith('Please confirm you agree to the Terms & Privacy Policy.')
+      return
+    }
     try {
       if (isRegistering) {
-        await register(email, password, name)
+        await register(email.trim(), password, name.trim())
       } else {
-        await login(email, password)
+        await login(email.trim(), password)
+        try {
+          if (remember) localStorage.setItem(REMEMBER_KEY, email.trim())
+          else localStorage.removeItem(REMEMBER_KEY)
+        } catch { /* ignore */ }
       }
-      navigate('/')
+      setSuccess(true)
+      setTimeout(() => navigate('/'), 900)
     } catch (err) {
-      setError(err.response?.data?.detail || (isRegistering ? 'Registration failed' : 'Login failed'))
+      failWith(err.response?.data?.detail || (isRegistering ? 'Registration failed — try again.' : 'Login failed — check your email and password.'))
     }
   }
+
+  const switchMode = (registering) => {
+    setIsRegistering(registering)
+    setError('')
+    setFieldErrors({})
+    setShowPassword(false)
+    setCapsOn(false)
+    setAgreed(false)
+    setSuccess(false)
+  }
+
+  const fieldClasses = (hasError) =>
+    `w-full border-[3px] p-3.5 text-sm font-bold text-black bg-white outline-none transition-all placeholder:text-gray-400 ${hasError ? 'border-red-600' : 'border-black'}`
+
+  const focusProps = {
+    onFocus: e => { e.target.style.boxShadow = '1px 1px 0px 0px rgba(0,0,0,1)'; e.target.style.transform = 'translate(3px, 3px)' },
+    onBlur: e => { e.target.style.boxShadow = '4px 4px 0px 0px rgba(0,0,0,1)'; e.target.style.transform = 'translate(0, 0)' },
+  }
+
+  const FieldError = ({ msg }) => (
+    <p className="mt-1.5 text-[11px] font-black text-red-600 flex items-center gap-1.5">
+      <i className="fa-solid fa-circle-exclamation"></i>{msg}
+    </p>
+  )
 
   return (
     <div className="min-h-screen bg-[#f5f0eb] flex items-center justify-center p-4 md:p-8 relative overflow-x-hidden">
@@ -102,11 +225,10 @@ export default function LoginPage() {
         ref={containerRef}
         className={`w-full max-w-7xl grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 relative z-10 transition-all duration-700 ${visible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-8'}`}
       >
-        {/* ===== LEFT COLUMN: Brand & Features ===== */}
+        {/* ===== LEFT COLUMN: Brand radar & features ===== */}
         <div className="lg:col-span-3 space-y-5 order-2 lg:order-1">
-          {/* Brand block */}
           <div
-            className="bg-white border-[4px] border-black p-5 lg:p-6 relative transition-all duration-500 hover:translate-x-[-2px] hover:translate-y-[-2px]"
+            className="bg-white border-[4px] border-black p-5 lg:p-6 relative overflow-hidden transition-all duration-500 hover:translate-x-[-2px] hover:translate-y-[-2px]"
             style={{
               boxShadow: '8px 8px 0px 0px rgba(0,0,0,1)',
               transitionDelay: '100ms',
@@ -114,11 +236,20 @@ export default function LoginPage() {
               opacity: visible ? 1 : 0,
             }}
           >
-            {/* Orange decorative corner */}
             <div className="absolute -top-[4px] -right-[4px] w-12 h-12 bg-orange-500 border-b-[4px] border-l-[4px] border-black" />
 
+            {/* Radar signature: logo locked in rotating crosshair sweep */}
+            <div className="relative w-28 h-28 mb-4">
+              <div className="absolute inset-0 rounded-full border-[3px] border-black" />
+              <div className="absolute inset-[18%] rounded-full border-[3px] border-black/70" />
+              <div className="radar-sweep absolute inset-0 rounded-full" />
+              <div className="absolute left-1/2 top-0 bottom-0 w-[3px] -ml-[1px] bg-black/80" />
+              <div className="absolute top-1/2 left-0 right-0 h-[3px] -mt-[1px] bg-black/80" />
+              <img src="/Logo.webp" alt="" className="absolute inset-0 m-auto w-14 h-14 object-contain" />
+              <span className="absolute top-[16%] right-[20%] w-2.5 h-2.5 bg-orange-500 border-2 border-black rounded-full animate-pulse" />
+            </div>
+
             <div className="flex items-center gap-2.5 mb-1">
-              <img src="/Logo.webp" alt="" className="w-12 h-12 object-contain" />
               <h1 className="text-[2rem] leading-none font-black text-black tracking-tight" style={{ fontFamily: "'Bebas Neue', cursive" }}>
                 <span className="text-orange-500">LEAD</span>Finder
               </h1>
@@ -127,12 +258,23 @@ export default function LoginPage() {
             <p className="text-sm text-gray-600 mt-4 leading-relaxed font-medium">
               Supercharge your outreach with AI-powered lead discovery, job automation, and data scraping — all in one brutalist dashboard.
             </p>
+
+            {/* Live platform ticker */}
+            <div className="mt-5 border-t-[3px] border-black pt-3 overflow-hidden" aria-hidden="true">
+              <div className="animate-marquee flex whitespace-nowrap w-max">
+                {[0, 1].map(copy => (
+                  <span key={copy} className="text-[10px] font-black tracking-[0.18em] text-gray-500 uppercase">
+                    {PLATFORM_TICKER.map(p => <span key={p} className="mx-2">{p} <span className="text-orange-500">///</span></span>)}
+                  </span>
+                ))}
+              </div>
+            </div>
           </div>
 
           {/* Feature cards */}
           {features.map((f, i) => (
             <div
-              key={i}
+              key={f.title}
               className="bg-white border-[4px] border-black p-4 relative group cursor-default transition-all duration-300"
               style={{
                 boxShadow: '6px 6px 0px 0px rgba(0,0,0,1)',
@@ -151,7 +293,7 @@ export default function LoginPage() {
             >
               <div className="flex items-start gap-4">
                 <div className="w-10 h-10 bg-orange-500 border-[3px] border-black flex items-center justify-center text-white shrink-0">
-                  {f.icon}
+                  <i className={`${f.icon} text-base`}></i>
                 </div>
                 <div>
                   <h3 className="font-black text-black text-base uppercase tracking-tight">{f.title}</h3>
@@ -173,30 +315,29 @@ export default function LoginPage() {
               opacity: visible ? 1 : 0,
             }}
           >
-            {/* Form header decorative bar */}
             <div className="absolute top-0 left-0 right-0 h-[5px] bg-orange-500" />
 
             {/* Toggle tabs */}
-            <div className="grid grid-cols-2 border-[3px] border-black mb-7">
+            <div className="grid grid-cols-2 border-[3px] border-black mb-7" role="tablist" aria-label="Sign in or register">
               <button
                 type="button"
-                className={`py-3.5 text-sm font-black uppercase tracking-wider transition-all ${
-                  !isRegistering
-                    ? 'bg-orange-500 text-white'
-                    : 'bg-white text-black hover:bg-orange-100'
+                role="tab"
+                aria-selected={!isRegistering}
+                className={`py-3.5 text-sm font-black uppercase tracking-wider transition-all focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-orange-300 ${
+                  !isRegistering ? 'bg-orange-500 text-white' : 'bg-white text-black hover:bg-orange-100'
                 }`}
-                onClick={() => { setIsRegistering(false); setError(''); setShowPassword(false); setAgreed(false) }}
+                onClick={() => switchMode(false)}
               >
                 Sign In
               </button>
               <button
                 type="button"
-                className={`py-3.5 text-sm font-black uppercase tracking-wider transition-all ${
-                  isRegistering
-                    ? 'bg-orange-500 text-white'
-                    : 'bg-white text-black hover:bg-orange-100'
+                role="tab"
+                aria-selected={isRegistering}
+                className={`py-3.5 text-sm font-black uppercase tracking-wider transition-all focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-orange-300 ${
+                  isRegistering ? 'bg-orange-500 text-white' : 'bg-white text-black hover:bg-orange-100'
                 }`}
-                onClick={() => { setIsRegistering(true); setError(''); setShowPassword(false); setAgreed(false) }}
+                onClick={() => switchMode(true)}
               >
                 Register
               </button>
@@ -210,87 +351,139 @@ export default function LoginPage() {
             </p>
 
             {error && (
-              <div className="bg-red-50 border-[3px] border-red-600 p-3.5 mb-5 flex items-start gap-2.5"
+              <div key={shakeNonce} role="alert" className="animate-shake bg-red-50 border-[3px] border-red-600 p-3.5 mb-5 flex items-start gap-2.5"
                 style={{ boxShadow: '4px 4px 0px 0px rgba(220,38,38,1)' }}
               >
-                <span className="text-red-600 font-black text-sm leading-none mt-0.5">!</span>
+                <i className="fa-solid fa-triangle-exclamation text-red-600 text-sm mt-0.5 shrink-0"></i>
                 <p className="text-xs font-bold text-red-700 leading-relaxed">{error}</p>
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-5">
+            {success && (
+              <div role="status" className="bg-green-50 border-[3px] border-green-700 p-3.5 mb-5 flex items-center gap-2.5"
+                style={{ boxShadow: '4px 4px 0px 0px rgba(21,101,52,1)' }}
+              >
+                <i className="fa-solid fa-circle-check text-green-700 text-base shrink-0"></i>
+                <p className="text-xs font-black text-green-800 uppercase tracking-wider">
+                  {isRegistering ? 'Account created — welcome aboard!' : 'Signed in — opening your dashboard…'}
+                </p>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-5" noValidate>
               {isRegistering && (
                 <div>
-                  <label className="block text-[11px] font-black text-gray-600 uppercase tracking-wider mb-1.5">Full Name</label>
-                  <div className="relative">
-                    <input
-                      className="w-full border-[3px] border-black p-3.5 text-sm font-bold text-black bg-white outline-none transition-all placeholder:text-gray-400"
-                      style={{ boxShadow: '4px 4px 0px 0px rgba(0,0,0,1)' }}
-                      onFocus={e => { e.target.style.boxShadow = '1px 1px 0px 0px rgba(0,0,0,1)'; e.target.style.transform = 'translate(3px, 3px)' }}
-                      onBlur={e => { e.target.style.boxShadow = '4px 4px 0px 0px rgba(0,0,0,1)'; e.target.style.transform = 'translate(0, 0)' }}
-                      placeholder="Dean Winchester"
-                      value={name}
-                      onChange={e => setName(e.target.value)}
-                      required
-                      autoComplete="name"
-                    />
-                  </div>
+                  <label htmlFor="auth-name" className="block text-[11px] font-black text-gray-600 uppercase tracking-wider mb-1.5">Full Name</label>
+                  <input
+                    id="auth-name"
+                    ref={firstFieldRef}
+                    className={fieldClasses(fieldErrors.name)}
+                    style={{ boxShadow: '4px 4px 0px 0px rgba(0,0,0,1)' }}
+                    {...focusProps}
+                    placeholder="Your name"
+                    value={name}
+                    onChange={e => { setName(e.target.value); if (fieldErrors.name) setFieldErrors(f => ({ ...f, name: undefined })) }}
+                    required
+                    autoComplete="name"
+                    aria-invalid={!!fieldErrors.name}
+                  />
+                  {fieldErrors.name && <FieldError msg={fieldErrors.name} />}
                 </div>
               )}
 
               <div>
-                <label className="block text-[11px] font-black text-gray-600 uppercase tracking-wider mb-1.5">Email Address</label>
-                <div className="relative">
-                  <input
-                    className="w-full border-[3px] border-black p-3.5 text-sm font-bold text-black bg-white outline-none transition-all placeholder:text-gray-400"
-                    style={{ boxShadow: '4px 4px 0px 0px rgba(0,0,0,1)' }}
-                    onFocus={e => { e.target.style.boxShadow = '1px 1px 0px 0px rgba(0,0,0,1)'; e.target.style.transform = 'translate(3px, 3px)' }}
-                    onBlur={e => { e.target.style.boxShadow = '4px 4px 0px 0px rgba(0,0,0,1)'; e.target.style.transform = 'translate(0, 0)' }}
-                    type="email"
-                    placeholder="you@example.com"
-                    value={email}
-                    onChange={e => setEmail(e.target.value)}
-                    required
-                    autoComplete="email"
-                  />
-                </div>
+                <label htmlFor="auth-email" className="block text-[11px] font-black text-gray-600 uppercase tracking-wider mb-1.5">Email Address</label>
+                <input
+                  id="auth-email"
+                  ref={isRegistering ? undefined : firstFieldRef}
+                  className={fieldClasses(fieldErrors.email)}
+                  style={{ boxShadow: '4px 4px 0px 0px rgba(0,0,0,1)' }}
+                  {...focusProps}
+                  type="email"
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={e => { setEmail(e.target.value); if (fieldErrors.email) setFieldErrors(f => ({ ...f, email: undefined })) }}
+                  onBlur={e => { if (e.target.value && !EMAIL_RE.test(e.target.value.trim())) setFieldErrors(f => ({ ...f, email: 'That email doesn’t look complete — check for typos.' })) }}
+                  required
+                  autoComplete="email"
+                  aria-invalid={!!fieldErrors.email}
+                />
+                {fieldErrors.email && <FieldError msg={fieldErrors.email} />}
               </div>
 
               <div>
-                <label className="block text-[11px] font-black text-gray-600 uppercase tracking-wider mb-1.5">Password</label>
+                <label htmlFor="auth-password" className="block text-[11px] font-black text-gray-600 uppercase tracking-wider mb-1.5">Password</label>
                 <div className="relative">
                   <input
-                    className="w-full border-[3px] border-black p-3.5 pr-12 text-sm font-bold text-black bg-white outline-none transition-all placeholder:text-gray-400"
+                    id="auth-password"
+                    className={`${fieldClasses(fieldErrors.password)} pr-12`}
                     style={{ boxShadow: '4px 4px 0px 0px rgba(0,0,0,1)' }}
-                    onFocus={e => { e.target.style.boxShadow = '1px 1px 0px 0px rgba(0,0,0,1)'; e.target.style.transform = 'translate(3px, 3px)' }}
-                    onBlur={e => { e.target.style.boxShadow = '4px 4px 0px 0px rgba(0,0,0,1)'; e.target.style.transform = 'translate(0, 0)' }}
+                    {...focusProps}
                     type={showPassword ? 'text' : 'password'}
                     placeholder="••••••••"
                     value={password}
-                    onChange={e => setPassword(e.target.value)}
+                    onChange={e => { setPassword(e.target.value); if (fieldErrors.password) setFieldErrors(f => ({ ...f, password: undefined })) }}
+                    onKeyUp={e => setCapsOn(!!e.getModifierState?.('CapsLock'))}
+                    onKeyDown={e => setCapsOn(!!e.getModifierState?.('CapsLock'))}
                     required
                     autoComplete={isRegistering ? 'new-password' : 'current-password'}
+                    aria-invalid={!!fieldErrors.password}
+                    aria-describedby={isRegistering ? 'pw-strength pw-help' : capsOn ? 'caps-warn' : undefined}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-black transition-colors p-1"
-                    tabIndex={-1}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-black transition-colors p-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                    aria-pressed={showPassword}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                   >
-                    {showPassword ? (
-                      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
-                      </svg>
-                    ) : (
-                      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                      </svg>
-                    )}
+                    <i className={`fa-solid ${showPassword ? 'fa-eye-slash' : 'fa-eye'} text-lg`}></i>
                   </button>
                 </div>
+                {fieldErrors.password && <FieldError msg={fieldErrors.password} />}
+                {capsOn && (
+                  <p id="caps-warn" className="mt-1.5 text-[11px] font-black text-amber-700 flex items-center gap-1.5">
+                    <i className="fa-solid fa-arrow-up"></i> Caps Lock is on
+                  </p>
+                )}
+
+                {isRegistering && (
+                  <div id="pw-strength" className="mt-3">
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 grid grid-cols-4 gap-1.5" aria-hidden="true">
+                        {[1, 2, 3, 4].map(i => (
+                          <div key={i} className={`h-2.5 border-2 border-black ${strength >= i ? STRENGTH_COLORS[strength] : 'bg-gray-100'}`} />
+                        ))}
+                      </div>
+                      <span className="text-[10px] font-black uppercase tracking-wider text-gray-600 w-14 text-right">
+                        {password ? STRENGTH_LABELS[strength] : ''}
+                      </span>
+                    </div>
+                    <ul id="pw-help" className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
+                      {checks.map(c => (
+                        <li key={c.label} className={`text-[11px] font-bold flex items-center gap-1.5 ${c.ok ? 'text-green-700' : 'text-gray-400'}`}>
+                          <i className={`fa-solid ${c.ok ? 'fa-check' : 'fa-minus'} text-[9px]`}></i>{c.label}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
+
+              {!isRegistering && (
+                <label className="flex items-center gap-3 cursor-pointer select-none w-fit">
+                  <input
+                    type="checkbox"
+                    checked={remember}
+                    onChange={e => setRemember(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <span className={`w-5 h-5 border-[3px] border-black flex items-center justify-center shrink-0 transition-colors peer-focus-visible:ring-4 peer-focus-visible:ring-orange-300 ${remember ? 'bg-orange-500 text-white' : 'bg-white'}`}>
+                    {remember && <i className="fa-solid fa-check text-[10px]"></i>}
+                  </span>
+                  <span className="text-xs font-bold text-gray-600">Remember my email on this device</span>
+                </label>
+              )}
 
               {isRegistering && (
                 <label className="flex items-start gap-3 cursor-pointer select-none">
@@ -298,8 +491,11 @@ export default function LoginPage() {
                     type="checkbox"
                     checked={agreed}
                     onChange={e => setAgreed(e.target.checked)}
-                    className="w-4 h-4 mt-0.5 border-[3px] border-black accent-orange-500 shrink-0"
+                    className="sr-only peer"
                   />
+                  <span className={`w-5 h-5 mt-0.5 border-[3px] border-black flex items-center justify-center shrink-0 transition-colors peer-focus-visible:ring-4 peer-focus-visible:ring-orange-300 ${agreed ? 'bg-orange-500 text-white' : 'bg-white'}`}>
+                    {agreed && <i className="fa-solid fa-check text-[10px]"></i>}
+                  </span>
                   <span className="text-xs font-bold text-gray-600 leading-relaxed">
                     I agree to the{' '}
                     <button type="button" onClick={(e) => { e.preventDefault(); setShowPolicy(true) }}
@@ -313,11 +509,11 @@ export default function LoginPage() {
 
               <button
                 type="submit"
-                disabled={loading || (isRegistering && !agreed)}
-                className="w-full bg-orange-500 border-[3px] border-black text-white font-black py-4 text-sm uppercase tracking-wider transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled={loading || success || (isRegistering && (!agreed || password.length < 8))}
+                className="w-full bg-orange-500 border-[3px] border-black text-white font-black py-4 text-sm uppercase tracking-wider transition-all disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-orange-300"
                 style={{ boxShadow: '6px 6px 0px 0px rgba(0,0,0,1)' }}
                 onMouseEnter={e => {
-                  if (!loading) {
+                  if (!loading && !success) {
                     e.currentTarget.style.boxShadow = '2px 2px 0px 0px rgba(0,0,0,1)';
                     e.currentTarget.style.transform = 'translate(4px, 4px)';
                   }
@@ -327,25 +523,30 @@ export default function LoginPage() {
                   e.currentTarget.style.transform = 'translate(0, 0)';
                 }}
               >
-                {loading ? (
+                {success ? (
                   <span className="flex items-center justify-center gap-2.5">
-                    <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                    </svg>
-                    Processing...
+                    <i className="fa-solid fa-circle-check"></i>
+                    {isRegistering ? 'Account created!' : 'Welcome back!'}
+                  </span>
+                ) : loading ? (
+                  <span className="flex items-center justify-center gap-2.5">
+                    <i className="fa-solid fa-circle-notch fa-spin"></i>
+                    {isRegistering ? 'Creating account...' : 'Signing in...'}
                   </span>
                 ) : (
                   isRegistering ? 'Create Account' : 'Sign In'
                 )}
               </button>
+              {isRegistering && password.length > 0 && password.length < 8 && (
+                <p className="text-[11px] font-bold text-gray-400 -mt-3">Use at least 8 characters to enable account creation.</p>
+              )}
             </form>
 
             <div className="mt-5 text-center">
               <button
                 type="button"
                 className="text-xs font-bold text-gray-500 hover:text-orange-600 underline underline-offset-4 decoration-2 transition-colors"
-                onClick={() => { setIsRegistering(!isRegistering); setError(''); setShowPassword(false); setAgreed(false) }}
+                onClick={() => switchMode(!isRegistering)}
               >
                 {isRegistering
                   ? 'Already have an account? Sign In'
@@ -353,23 +554,23 @@ export default function LoginPage() {
               </button>
             </div>
 
-            {/* Decorative divider */}
+            {/* Status divider: real server health, not marketing claims */}
             <div className="mt-6 pt-5 border-t-[3px] border-black flex items-center justify-between">
-              <span className="text-[10px] font-black text-gray-500 uppercase tracking-[0.15em]">Secured</span>
-              <div className="flex items-center gap-2 text-gray-400">
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                  <path d="M7 11V7a5 5 0 0110 0v4" />
-                </svg>
-                <span className="text-[10px] font-bold uppercase">256-bit</span>
-              </div>
+              <span className="text-[10px] font-black text-gray-500 uppercase tracking-[0.15em] flex items-center gap-1.5">
+                <i className="fa-solid fa-lock text-[9px]"></i> Local & private
+              </span>
+              <span className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider" aria-live="polite">
+                <span className={`w-2.5 h-2.5 rounded-full border-2 border-black ${serverOnline === null ? 'bg-gray-300' : serverOnline ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`} />
+                <span className={serverOnline === false ? 'text-red-600' : 'text-gray-500'}>
+                  {serverOnline === null ? 'Checking server…' : serverOnline ? 'Server online' : 'Server offline'}
+                </span>
+              </span>
             </div>
           </div>
         </div>
 
-        {/* ===== RIGHT COLUMN: Stats & Social Proof ===== */}
+        {/* ===== RIGHT COLUMN: Real stats & social proof ===== */}
         <div className="lg:col-span-4 space-y-5 order-3">
-          {/* Stats grid */}
           <div className="grid grid-cols-2 gap-4"
             style={{
               transitionDelay: '400ms',
@@ -377,35 +578,19 @@ export default function LoginPage() {
               opacity: visible ? 1 : 0,
             }}
           >
-            <div className="bg-white border-[4px] border-black p-4 relative transition-all duration-300 hover:translate-x-[-2px] hover:translate-y-[-2px]"
-              style={{ boxShadow: '6px 6px 0px 0px rgba(0,0,0,1)' }}
-            >
-              <p className="text-3xl font-black text-orange-500 leading-none" style={{ fontFamily: "'Bebas Neue', cursive" }}>10K+</p>
-              <p className="text-[11px] font-black text-gray-600 uppercase tracking-wider mt-1.5">Leads Found</p>
-            </div>
-            <div className="bg-white border-[4px] border-black p-4 relative transition-all duration-300 hover:translate-x-[-2px] hover:translate-y-[-2px]"
-              style={{ boxShadow: '6px 6px 0px 0px rgba(0,0,0,1)' }}
-            >
-              <p className="text-3xl font-black text-orange-500 leading-none" style={{ fontFamily: "'Bebas Neue', cursive" }}>500+</p>
-              <p className="text-[11px] font-black text-gray-600 uppercase tracking-wider mt-1.5">Jobs Matched</p>
-            </div>
-            <div className="bg-white border-[4px] border-black p-4 relative transition-all duration-300 hover:translate-x-[-2px] hover:translate-y-[-2px]"
-              style={{ boxShadow: '6px 6px 0px 0px rgba(0,0,0,1)' }}
-            >
-              <p className="text-3xl font-black text-orange-500 leading-none" style={{ fontFamily: "'Bebas Neue', cursive" }}>100%</p>
-              <p className="text-[11px] font-black text-gray-600 uppercase tracking-wider mt-1.5">Uptime</p>
-            </div>
-            <div className="bg-white border-[4px] border-black p-4 relative transition-all duration-300 hover:translate-x-[-2px] hover:translate-y-[-2px]"
-              style={{ boxShadow: '6px 6px 0px 0px rgba(0,0,0,1)' }}
-            >
-              <p className="text-3xl font-black text-orange-500 leading-none" style={{ fontFamily: "'Bebas Neue', cursive" }}>4.9</p>
-              <p className="text-[11px] font-black text-gray-600 uppercase tracking-wider mt-1.5">User Rating</p>
-            </div>
+            {STATS.map(s => (
+              <div key={s.label} className="bg-white border-[4px] border-black p-3.5 relative transition-all duration-300 hover:translate-x-[-2px] hover:translate-y-[-2px]"
+                style={{ boxShadow: '6px 6px 0px 0px rgba(0,0,0,1)' }}
+              >
+                <p className="text-3xl font-black text-orange-500 leading-none" style={{ fontFamily: "'Bebas Neue', cursive" }}>{s.value}</p>
+                <p className="text-[11px] font-black text-gray-600 uppercase tracking-wider mt-1.5">{s.label}</p>
+              </div>
+            ))}
           </div>
 
           {/* Testimonial card */}
           <div
-            className="bg-orange-500 border-[4px] border-black p-6 relative transition-all duration-300 hover:translate-x-[-2px] hover:translate-y-[-2px]"
+            className="bg-orange-500 border-[4px] border-black p-5 relative transition-all duration-300 hover:translate-x-[-2px] hover:translate-y-[-2px]"
             style={{
               boxShadow: '7px 7px 0px 0px rgba(0,0,0,1)',
               transitionDelay: '500ms',
@@ -413,7 +598,6 @@ export default function LoginPage() {
               opacity: visible ? 1 : 0,
             }}
           >
-            {/* Quote mark */}
             <span className="text-6xl font-black text-white/20 leading-none absolute top-2 right-4" style={{ fontFamily: "'Space Mono', monospace" }}>"</span>
             <p className="text-sm font-bold text-white leading-relaxed relative z-10">
               "{testimonial.quote}"
@@ -431,7 +615,7 @@ export default function LoginPage() {
 
           {/* Why LEADFinder */}
           <div
-            className="bg-white border-[4px] border-black p-6 transition-all duration-300 hover:translate-x-[-2px] hover:translate-y-[-2px]"
+            className="bg-white border-[4px] border-black p-5 transition-all duration-300 hover:translate-x-[-2px] hover:translate-y-[-2px]"
             style={{
               boxShadow: '6px 6px 0px 0px rgba(0,0,0,1)',
               transitionDelay: '600ms',
@@ -443,12 +627,10 @@ export default function LoginPage() {
               WHY <span className="text-orange-500">LEAD</span>FINDER?
             </h3>
             <div className="mt-4 space-y-3">
-              {rightFeatures.map((item, i) => (
-                <div key={i} className="flex items-center gap-3 group">
+              {rightFeatures.map((item) => (
+                <div key={item} className="flex items-center gap-3 group">
                   <div className="w-5 h-5 bg-orange-500 border-[2px] border-black flex items-center justify-center shrink-0 group-hover:rotate-45 transition-transform duration-200">
-                    <svg className="w-3 h-3 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round">
-                      <polyline points="20 6 9 17 4 12" />
-                    </svg>
+                    <i className="fa-solid fa-check text-white text-[9px]"></i>
                   </div>
                   <span className="text-sm font-bold text-gray-700">{item}</span>
                 </div>
@@ -456,7 +638,7 @@ export default function LoginPage() {
             </div>
           </div>
 
-          {/* Free trial badge */}
+          {/* Free forever badge */}
           <div className="text-center"
             style={{
               transitionDelay: '700ms',
@@ -467,7 +649,7 @@ export default function LoginPage() {
             <span className="inline-block bg-black text-white text-[11px] font-black px-5 py-2.5 tracking-[0.15em] uppercase border-[3px] border-orange-500"
               style={{ fontFamily: "'Space Mono', monospace" }}
             >
-              Free Trial {'/*'} No Credit Card
+              Free forever {'/*'} Open source
             </span>
           </div>
         </div>
@@ -475,7 +657,7 @@ export default function LoginPage() {
 
       {/* Policy Modal */}
       {showPolicy && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Terms and Privacy Policy">
           <div className="fixed inset-0 bg-black/60" onClick={() => setShowPolicy(false)} />
           <div className="relative bg-white border-[4px] border-black w-full max-w-2xl max-h-[80vh] overflow-hidden flex flex-col"
             style={{ boxShadow: '12px 12px 0px 0px rgba(0,0,0,1)' }}
@@ -484,10 +666,8 @@ export default function LoginPage() {
               <h2 className="text-xl font-black text-white uppercase tracking-wider" style={{ fontFamily: "'Bebas Neue', cursive" }}>
                 Terms & Privacy Policy
               </h2>
-              <button onClick={() => setShowPolicy(false)} className="text-white/70 hover:text-white transition-colors">
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                </svg>
+              <button ref={policyCloseRef} onClick={() => setShowPolicy(false)} className="text-white/70 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white p-1" aria-label="Close policy">
+                <i className="fa-solid fa-xmark text-lg"></i>
               </button>
             </div>
             <div className="overflow-y-auto p-6 space-y-5 text-sm text-gray-700 leading-relaxed font-medium">
@@ -519,7 +699,7 @@ export default function LoginPage() {
             <div className="border-t-[4px] border-black px-6 py-4 bg-gray-50 flex items-center justify-between">
               <span className="text-[10px] font-black text-gray-500 uppercase tracking-wider">Last updated: June 2026</span>
               <button onClick={() => { setAgreed(true); setShowPolicy(false) }}
-                className="bg-orange-500 border-[3px] border-black text-white font-black text-xs uppercase tracking-wider px-5 py-2 shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] hover:shadow-[5px_5px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[-1px] hover:translate-y-[-1px] transition-all">
+                className="bg-orange-500 border-[3px] border-black text-white font-black text-xs uppercase tracking-wider px-5 py-2 shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] hover:shadow-[5px_5px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[-1px] hover:translate-y-[-1px] transition-all focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-orange-300">
                 I Agree
               </button>
             </div>

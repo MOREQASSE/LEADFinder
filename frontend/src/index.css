@@ -48,3 +48,32 @@ body {
   0%, 100% { box-shadow: 6px 6px 0px 0px rgba(0,0,0,1); }
   50% { box-shadow: 6px 6px 0px 0px rgba(255,107,53,0.5); }
 }
+
+/* Auth page: error shake, platform ticker marquee, radar sweep */
+@keyframes shake-x {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-7px); }
+  40% { transform: translateX(7px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+.animate-shake { animation: shake-x 0.4s ease-in-out; }
+
+@keyframes marquee-x {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.animate-marquee { animation: marquee-x 32s linear infinite; }
+
+@keyframes radar-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.radar-sweep {
+  background: conic-gradient(from 0deg, rgba(255,107,53,0.45), rgba(255,107,53,0) 70deg);
+  animation: radar-spin 5s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-shake, .animate-marquee, .radar-sweep, .animate-float { animation: none !important; }
+}
