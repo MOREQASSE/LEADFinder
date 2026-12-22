@@ -8,7 +8,7 @@
   </strong>
   <br/>
   <span style="font-size: 1em; font-weight: 700; color: #555; letter-spacing: 0.15em; text-transform: uppercase;">
-    By <a href="https://devaxio.com" style="color: #2563eb;">Devaxio</a>
+    By <a href="https://moreqasse.github.io/MyCV/" style="color: #2563eb;">Devaxio</a>
   </span>
   <br/>
   <br/>
@@ -341,7 +341,7 @@ LEADFinder/
 <p align="center">
   <span style="font-size: 0.85em; font-weight: 700; color: #999; text-transform: uppercase; letter-spacing: 0.1em;">
     Built with <span style="color: #FF6B35;">&#9632;</span> by
-    <a href="https://devaxio.com" style="color: #2563eb; font-weight: 900; text-decoration: none;">Devaxio</a>
+    <a href="https://moreqasse.github.io/MyCV/" style="color: #2563eb; font-weight: 900; text-decoration: none;">Devaxio</a>
   </span>
   <br/>
   <span style="font-size: 0.75em; color: #bbb;">
