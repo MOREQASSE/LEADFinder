@@ -1,11 +1,11 @@
 ================================================================================
-                           Devaxio LEAD Finder
+                           LEADFinder
                         Web App Concept Specification
 ================================================================================
 
 PROJECT OVERVIEW
 ================================================================================
-Devaxio LEAD Finder is a web application that automatically finds potential
+LEADFinder is a web application that automatically finds potential
 clients needing websites across multiple free platforms, generates AI-powered
 draft replies, and manages lead tracking for a small team of web developers.
 
@@ -239,7 +239,7 @@ DATABASE
 FOLDER STRUCTURE
 ================================================================================
 
-Devaxio/
+LEADFinder/
 │
 ├── backend/
 │   ├── __init__.py
@@ -362,7 +362,7 @@ GITHUB_MODELS_TOKEN=xxx  # GitHub personal access token
 # Reddit API (free)
 REDDIT_CLIENT_ID=xxx
 REDDIT_CLIENT_SECRET=xxx
-REDDIT_USER_AGENT=DevaxioLEADFinder/1.0
+REDDIT_USER_AGENT=LEADFinder/1.0
 
 # Mastodon (optional, public instance works without auth)
 MASTODON_ACCESS_TOKEN=xxx  # Only if using authenticated calls

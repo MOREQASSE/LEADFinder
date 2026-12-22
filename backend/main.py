@@ -73,7 +73,7 @@ async def lifespan(app: FastAPI):
             _scheduler_proc.kill()
             _scheduler_proc.wait()
 
-app = FastAPI(title="Devaxio LEAD Finder", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="LEADFinder", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,

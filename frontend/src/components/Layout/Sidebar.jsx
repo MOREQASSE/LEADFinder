@@ -76,7 +76,7 @@ export default function Sidebar({ open, onToggle }) {
                 <span className="text-xl font-black leading-none tracking-tight" style={{ fontFamily: "'Bebas Neue', cursive" }}>
                   <span className="text-orange-500">LEAD</span>Finder
                 </span>
-                <p className="text-[10px] font-bold text-gray-500 uppercase tracking-[0.15em] mt-0.5">By <a href="https://moreqasse.github.io/MyCV/" target="_blank" rel="noopener noreferrer" className="font-black text-blue-600 hover:underline">Devaxio</a></p>
+                <p className="text-[10px] font-bold text-gray-500 uppercase tracking-[0.15em] mt-0.5">By <a href="https://moreqasse.github.io/MyCV/" target="_blank" rel="noopener noreferrer" className="font-black text-blue-600 hover:underline">MoReqasse</a></p>
               </div>
             )}
           </div>
@@ -148,7 +148,7 @@ export default function Sidebar({ open, onToggle }) {
         ) : (
           <div className="flex items-center gap-2">
             <div className="w-1.5 h-1.5 bg-orange-500 rotate-45" />
-            <span className="text-[10px] font-bold text-gray-600 uppercase tracking-wider">Devaxio LEAD Finder</span>
+            <span className="text-[10px] font-bold text-gray-600 uppercase tracking-wider">LEADFinder</span>
           </div>
         )}
       </div>

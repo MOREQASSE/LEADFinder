@@ -22,11 +22,11 @@ class RedditScraper(BaseScraper):
     async def _get_credentials(self):
         """Get Reddit credentials from database or return default."""
         if not self.db:
-            return "", "", "DevaxioLEADFinder/1.0"
+            return "", "", "LEADFinder/1.0"
         from utils.settings_loader import get_setting
         client_id = await get_setting(self.db, "reddit_client_id", "")
         client_secret = await get_setting(self.db, "reddit_client_secret", "")
-        user_agent = await get_setting(self.db, "reddit_user_agent", "DevaxioLEADFinder/1.0")
+        user_agent = await get_setting(self.db, "reddit_user_agent", "LEADFinder/1.0")
         return client_id, client_secret, user_agent
 
     def _scrape_sync(self, creds, keywords, exclude, preset) -> list[ScrapedLead]:

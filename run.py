@@ -90,7 +90,7 @@ def supervise_backend():
         _log(f"[supervisor] backend started (pid={proc.pid})")
         healthy = _wait_healthy(proc)
         if healthy and not _shutdown.is_set():
-            _log("Devaxio LEAD Finder running! Backend: http://localhost:8000 Frontend: http://localhost:5173")
+            _log("LEADFinder running! Backend: http://localhost:8000 Frontend: http://localhost:5173")
         proc.wait()
         if _shutdown.is_set():
             break

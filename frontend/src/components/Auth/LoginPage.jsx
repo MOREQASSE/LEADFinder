@@ -123,7 +123,7 @@ export default function LoginPage() {
                 <span className="text-orange-500">LEAD</span>Finder
               </h1>
             </div>
-            <p className="text-sm font-bold text-gray-600 mt-1.5 uppercase tracking-[0.2em]">By Devaxio</p>
+            <p className="text-sm font-bold text-gray-600 mt-1.5 uppercase tracking-[0.2em]">By MoReqasse</p>
             <p className="text-sm text-gray-600 mt-4 leading-relaxed font-medium">
               Supercharge your outreach with AI-powered lead discovery, job automation, and data scraping — all in one brutalist dashboard.
             </p>
@@ -306,7 +306,7 @@ export default function LoginPage() {
                       className="text-orange-600 underline underline-offset-2 decoration-2 hover:text-orange-700 font-black">
                       Terms & Privacy Policy
                     </button>
-                    . I understand my data is stored locally on my machine and never sent to Devaxio.
+                    . I understand my data is stored locally on my machine and never sent anywhere else.
                   </span>
                 </label>
               )}
@@ -497,15 +497,15 @@ export default function LoginPage() {
               </div>
               <div>
                 <h3 className="font-black text-black uppercase tracking-wider text-xs mb-2">2. Your Data Stays on Your Machine</h3>
-                <p>LEADFinder is a self-hosted application. All data you enter — leads, resume information, API keys, and any other content — is stored exclusively in the local SQLite database on your own machine. <strong className="text-black">No data is ever transmitted to Devaxio, its developers, or any third-party servers.</strong> There are no telemetry services, no analytics tracking, and no phone-home mechanisms of any kind.</p>
+                <p>LEADFinder is a self-hosted application. All data you enter — leads, resume information, API keys, and any other content — is stored exclusively in the local SQLite database on your own machine. <strong className="text-black">No data is ever transmitted to the developer or any third-party servers.</strong> There are no telemetry services, no analytics tracking, and no phone-home mechanisms of any kind.</p>
               </div>
               <div>
                 <h3 className="font-black text-black uppercase tracking-wider text-xs mb-2">3. API Keys & Third-Party Services</h3>
-                <p>If you configure API keys for AI providers (GitHub AI, OpenRouter, etc.), those keys are stored locally and used solely to communicate with the services you explicitly configure. Devaxio has no access to your API keys or the requests made through them.</p>
+                <p>If you configure API keys for AI providers (GitHub AI, OpenRouter, etc.), those keys are stored locally and used solely to communicate with the services you explicitly configure. LEADFinder has no access to your API keys or the requests made through them.</p>
               </div>
               <div>
                 <h3 className="font-black text-black uppercase tracking-wider text-xs mb-2">4. No Responsibility for Automated Actions</h3>
-                <p>LEADFinder provides automation tools for lead discovery, outreach, and job applications. You are solely responsible for how you use these tools and for compliance with the terms of service of any platform you interact with (LinkedIn, Reddit, etc.). Devaxio assumes no liability for consequences arising from automated actions performed by this software.</p>
+                <p>LEADFinder provides automation tools for lead discovery, outreach, and job applications. You are solely responsible for how you use these tools and for compliance with the terms of service of any platform you interact with (LinkedIn, Reddit, etc.). The developer assumes no liability for consequences arising from automated actions performed by this software.</p>
               </div>
               <div>
                 <h3 className="font-black text-black uppercase tracking-wider text-xs mb-2">5. No Warranty</h3>
@@ -513,7 +513,7 @@ export default function LoginPage() {
               </div>
               <div>
                 <h3 className="font-black text-black uppercase tracking-wider text-xs mb-2">6. Contact</h3>
-                <p>For questions about this policy or the project, visit the GitHub repository or open an issue. Devaxio does not operate any centralized servers or support desks for this project.</p>
+                <p>For questions about this policy or the project, visit the GitHub repository or open an issue. LEADFinder does not operate any centralized servers or support desks for this project.</p>
               </div>
             </div>
             <div className="border-t-[4px] border-black px-6 py-4 bg-gray-50 flex items-center justify-between">

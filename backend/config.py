@@ -21,7 +21,7 @@ class Settings(BaseSettings):
 
     REDDIT_CLIENT_ID: str = ""
     REDDIT_CLIENT_SECRET: str = ""
-    REDDIT_USER_AGENT: str = "DevaxioLEADFinder/1.0"
+    REDDIT_USER_AGENT: str = "LEADFinder/1.0"
 
     MASTODON_ACCESS_TOKEN: str = ""
 

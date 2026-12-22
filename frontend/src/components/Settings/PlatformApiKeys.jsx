@@ -88,7 +88,7 @@ export default function PlatformApiKeys() {
               <GuideStep num="1">Log in to <a href="https://www.reddit.com/prefs/apps" target="_blank" className="text-orange-600 font-black underline">Reddit Apps Portal</a>.</GuideStep>
               <GuideStep num="2">Click <strong>"Create App"</strong> at the bottom.</GuideStep>
               <GuideStep num="3">Choose <strong>"script"</strong> (crucial for local tools).</GuideStep>
-              <GuideStep num="4">Name it <span className="font-black bg-gray-100 px-1">Devaxio Finder</span>. Leave description blank.</GuideStep>
+              <GuideStep num="4">Name it <span className="font-black bg-gray-100 px-1">LEADFinder</span>. Leave description blank.</GuideStep>
               <GuideStep num="5">Redirect URI: <span className="font-black bg-gray-100 px-1">http://127.0.0.1:8000</span></GuideStep>
               <GuideStep num="6">Copy the <strong>Client ID</strong> (under "personal use script").</GuideStep>
               <GuideStep num="7">Copy the <strong>Secret</strong>.</GuideStep>
@@ -121,7 +121,7 @@ export default function PlatformApiKeys() {
             <HelpIcon title="Google Security 2026 Guide">
               <GuideStep num="1">Enable <strong>2-Step Verification</strong> in <a href="https://myaccount.google.com/security" target="_blank" className="text-orange-600 font-black underline">Google Security</a>.</GuideStep>
               <GuideStep num="2">Search for <strong>"App Passwords"</strong> in the search bar.</GuideStep>
-              <GuideStep num="3">Create a name like <span className="font-black bg-gray-100 px-1">Devaxio Scraper</span>.</GuideStep>
+              <GuideStep num="3">Create a name like <span className="font-black bg-gray-100 px-1">LEADFinder Scraper</span>.</GuideStep>
               <GuideStep num="4">Copy the <strong>16-character yellow code</strong> (App Password).</GuideStep>
               <GuideStep num="5">Go to <a href="https://www.google.com/alerts" target="_blank" className="text-orange-600 font-black underline">Google Alerts</a> and create alerts.</GuideStep>
               <GuideStep num="6">Set "Deliver to" as your Gmail. Our bot reads these automatically.</GuideStep>
@@ -295,7 +295,7 @@ export default function PlatformApiKeys() {
               <GuideStep num="1">Log in to <a href="https://mastodon.social" target="_blank" className="text-orange-600 font-black underline">mastodon.social</a> (or your instance).</GuideStep>
               <GuideStep num="2">Preferences → <strong>Development</strong>.</GuideStep>
               <GuideStep num="3">Click <strong>"New Application"</strong>.</GuideStep>
-              <GuideStep num="4">Name: <span className="font-black bg-gray-100 px-1">Devaxio Finder</span>. Scopes: read + write.</GuideStep>
+              <GuideStep num="4">Name: <span className="font-black bg-gray-100 px-1">LEADFinder</span>. Scopes: read + write.</GuideStep>
               <GuideStep num="5">Copy your <strong>Access Token</strong>.</GuideStep>
             </HelpIcon>
           </div>
