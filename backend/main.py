@@ -1,10 +1,14 @@
 from contextlib import asynccontextmanager
+import json
+import os
+import signal
 import subprocess
 import sys
 import asyncio
 import threading
+import time
 from pathlib import Path
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 if sys.platform == 'win32':
@@ -94,3 +98,48 @@ app.include_router(bulk_email.router)
 @app.get("/health")
 async def health():
     return {"status": "ok", "version": "1.0.0"}
+
+
+_quit_started = False
+
+
+def _quit_sequence():
+    """Write the quit sentinel (supervisor stays down), ask uvicorn to shut
+    down gracefully (lifespan stops the scheduler worker), and hard-kill the
+    launcher tree only as a fallback if graceful shutdown stalls."""
+    time.sleep(1.0)
+    try:
+        logs_dir = Path(__file__).resolve().parent.parent / "logs"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        (logs_dir / "quit.request").write_text("quit requested")
+    except Exception:
+        pass
+    time.sleep(0.5)
+    try:
+        os.kill(os.getpid(), signal.SIGTERM)
+    except Exception:
+        pass
+    time.sleep(8)
+    # Fallback: still alive after graceful window — kill the whole tree.
+    try:
+        launcher_pid = os.environ.get("LEADFINDER_LAUNCHER_PID", "")
+        if not launcher_pid:
+            state = Path(__file__).resolve().parent.parent / "logs" / "app_state.json"
+            if state.exists():
+                launcher_pid = str(json.loads(state.read_text()).get("launcher_pid") or "")
+        target = launcher_pid or str(os.getpid())
+        if target:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(target)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
+
+
+@app.post("/api/system/quit")
+async def quit_app(current_user=Depends(auth.get_current_user)):
+    global _quit_started
+    if _quit_started:
+        return {"status": "quitting"}
+    _quit_started = True
+    threading.Thread(target=_quit_sequence, daemon=True, name="app-quit").start()
+    return {"status": "quitting", "message": "LEADFinder is shutting down..."}

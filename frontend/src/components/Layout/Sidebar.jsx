@@ -1,5 +1,7 @@
 import React from 'react'
 import { NavLink } from 'react-router-dom'
+import api from '../../services/api'
+import toast from 'react-hot-toast'
 
 const links = [
   { to: '/', label: 'Dashboard', icon: 'fa-chart-simple' },
@@ -38,6 +40,25 @@ const NavItem = ({ to, icon, label, end, mini }) => (
 
 export default function Sidebar({ open, onToggle }) {
   const mini = !open
+  const [quitArmed, setQuitArmed] = React.useState(false)
+  const [quitting, setQuitting] = React.useState(false)
+
+  const handleQuit = async () => {
+    if (!quitArmed) {
+      setQuitArmed(true)
+      setTimeout(() => setQuitArmed(false), 4000)
+      return
+    }
+    setQuitting(true)
+    try {
+      await api.post('/system/quit')
+      toast.success('LEADFinder is closing — no processes left behind')
+    } catch (e) {
+      toast.error('Could not reach the app to quit: ' + (e.response?.data?.detail || e.message))
+      setQuitting(false)
+      setQuitArmed(false)
+    }
+  }
 
   return (
     <aside
@@ -97,6 +118,27 @@ export default function Sidebar({ open, onToggle }) {
             <NavItem key={link.to} {...link} mini={mini} />
           ))}
         </nav>
+      </div>
+
+      {/* Quit */}
+      <div className={`border-t-[4px] border-black ${mini ? 'px-1 pb-1' : 'px-3 pt-3'}`}>
+        <button
+          onClick={handleQuit}
+          disabled={quitting}
+          title={quitArmed ? 'Click again to confirm closing the app' : 'Quit LEADFinder and close all its processes'}
+          className={`w-full flex items-center border-[3px] border-black text-xs font-black uppercase tracking-wider transition-all duration-200 ${
+            mini ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-3 py-2.5'
+          } ${
+            quitting
+              ? 'bg-gray-200 text-gray-500 cursor-wait'
+              : quitArmed
+                ? 'bg-red-500 text-white shadow-[3px_3px_0px_0px_rgba(0,0,0,1)]'
+                : 'bg-white text-red-600 shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] hover:bg-red-500 hover:text-white hover:-translate-x-[1px] hover:-translate-y-[1px] hover:shadow-[5px_5px_0px_0px_rgba(0,0,0,1)]'
+          } disabled:opacity-60`}
+        >
+          <i className={`fa-solid ${quitting ? 'fa-circle-notch fa-spin' : quitArmed ? 'fa-triangle-exclamation' : 'fa-power-off'} text-center text-sm shrink-0 ${!mini && (quitArmed || quitting ? '' : 'text-red-500')}`}></i>
+          {!mini && <span className="truncate">{quitting ? 'Closing app...' : quitArmed ? 'Confirm quit?' : 'Quit app'}</span>}
+        </button>
       </div>
 
       {/* Footer */}

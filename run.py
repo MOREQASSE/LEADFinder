@@ -21,6 +21,7 @@ FRONTEND_DIR = os.path.join(ROOT, "frontend")
 LOG_DIR = os.path.join(ROOT, "logs")
 os.makedirs(LOG_DIR, exist_ok=True)
 BACKEND_LOG = os.path.join(LOG_DIR, "backend.log")
+QUIT_SENTINEL = os.path.join(LOG_DIR, "quit.request")
 
 _shutdown = threading.Event()
 _log_lock = threading.Lock()
@@ -93,6 +94,10 @@ def supervise_backend():
         proc.wait()
         if _shutdown.is_set():
             break
+        if os.path.exists(QUIT_SENTINEL):
+            _log("[supervisor] quit requested — staying down")
+            _shutdown.set()
+            break
         ran_for = time.time() - started
         if ran_for > 120:
             backoff = 2
@@ -117,6 +122,10 @@ def main():
     supervisor.start()
     try:
         while not _shutdown.is_set():
+            if os.path.exists(QUIT_SENTINEL):
+                _log("[supervisor] quit requested — shutting frontend down")
+                _shutdown.set()
+                break
             if frontend.poll() is not None:
                 _log("[supervisor] frontend exited — restarting")
                 frontend = start_frontend()

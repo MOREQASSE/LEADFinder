@@ -29,8 +29,17 @@ MANIFEST
 
 # Virtual environments
 venv/
+.venv/
 env/
 ENV/
+
+# Launcher executables + build artifacts
+LEADFinder.exe
+LEADFinder-Stop.exe
+*.spec
+logs/app_state.json
+logs/quit.request
+frontend/.npm-ready.sha256
 
 # IDE
 .vscode/
