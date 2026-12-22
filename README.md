@@ -54,7 +54,7 @@
 <p align="center">
   <a href="#rocket-quick-start">
     <kbd>
-      <img src="assets/images/Scrapped.png" alt="LEADFinder Live Pipeline" width="90%" style="max-width: 820px;" />
+      <img src="assets/images/screenshots/dashboard.png" alt="LEADFinder Live Pipeline — dashboard with conversion funnel and platform ROI" width="90%" style="max-width: 820px;" />
     </kbd>
   </a>
   <br/>
@@ -296,15 +296,41 @@ LEADFinder/
 
 ## :camera: Screenshots
 
-| :zap: Full Dashboard | :hammer: 18 Built-in Tools |
-|----------------------|----------------------------|
-| <kbd><img src="assets/images/Screenshot.png" alt="Dashboard" width="400" /></kbd> | <kbd><img src="assets/images/tools.png" alt="Tools Page" width="400" /></kbd> |
-| *Rank, filter, bulk-edit, and track every lead from one brutalist cockpit* | *Word counter, QR generator, JSON formatter, invoice generator & more — all free* |
+*Captured live from the current build — real data, no mockups (screenshots live in `assets/images/screenshots/`).*
+
+### :zap: Dashboard — pipeline at a glance
+
+<p align="center">
+  <kbd><img src="assets/images/screenshots/dashboard.png" alt="LEADFinder Dashboard" width="820" /></kbd>
+  <br/>
+  <em>Hot/warm pipeline cards, conversion funnel (captured → contact found → outreach → reply → applied), weekly comparison, and per-platform ROI — plus the Quit app button at the bottom of the sidebar.</em>
+</p>
+
+| :mag: Get Leads — platform cards | :inbox_tray: Leads workspace |
+|----------------------------------|------------------------------|
+| <kbd><img src="assets/images/screenshots/get-leads.png" alt="Get Leads platform selection" width="400" /></kbd> | <kbd><img src="assets/images/screenshots/leads.png" alt="Leads list, kanban and split views" width="400" /></kbd> |
+| *15 platform cards with logos (Reddit → ANAPEC), active preset/mode/keywords header, live summary — sequential scraping that respects rate limits* | *List / Kanban / Split views, AI Reclassify, and age-based bulk delete with 5-second undo* |
+
+| :paper_plane: Bulk Email | :gear: Settings & Presets |
+|--------------------------|---------------------------|
+| <kbd><img src="assets/images/screenshots/bulk-email.png" alt="Bulk Email composer" width="400" /></kbd> | <kbd><img src="assets/images/screenshots/settings.png" alt="Settings and search presets" width="400" /></kbd> |
+| *Gmail-connected sending budget (100/hr · 1000/day), CSV/paste/import recipients, saved variable fallbacks, EN/FRA/AR writing mode* | *Search presets (7 built-ins × 100 keywords), AI keyword builder, modes, connections, budgets & rate limits* |
+
+| :hammer: 18 Built-in Tools | :bust_in_silhouette: Profile & Resume |
+|----------------------------|----------------------------------------|
+| <kbd><img src="assets/images/screenshots/tools.png" alt="Tools grid" width="400" /></kbd> | <kbd><img src="assets/images/screenshots/profile.png" alt="Profile and resume" width="400" /></kbd> |
+| *ATS checker, invoice generator, QR, JSON, hash, password, spam checker & more* | *Resume parsing, experience & portfolio — the single source for every AI draft, CV, and cover letter* |
 
 | :page_facing_up: ATS Resume Checker | :receipt: Invoice Generator |
 |-------------------------------------|-----------------------------|
 | <kbd><img src="assets/images/ATS.png" alt="ATS Resume Checker" width="400" /></kbd> | <kbd><img src="assets/images/Invoice.png" alt="Invoice Generator" width="400" /></kbd> |
 | *Paste any job description — Our Algorithm scores your resume and highlights skill gaps* | *Create branded PDF invoices with one click, ready to send* |
+
+<p align="center">
+  <kbd><img src="assets/images/screenshots/login.png" alt="LEADFinder sign-in" width="640" /></kbd>
+  <br/>
+  <em>Sign in / register — email+password or OAuth.</em>
+</p>
 
 <br/>
 
