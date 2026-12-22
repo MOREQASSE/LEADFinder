@@ -27,7 +27,7 @@ import threading
 import time
 from datetime import datetime
 
-from scrapers.base import BaseScraper, ScrapedLead, _term_in, fold_text, passes_domain_gate, PRECISE_SINGLES
+from scrapers.base import BaseScraper, ScrapedLead, _term_in, fold_text, passes_domain_gate, PRECISE_SINGLES, domain_token_counts, title_looks_internship
 from scrapers.jobposting import (
     parse_jobposting, html_to_text, ld_company, ld_location,
     ld_employment_type, ld_salary, parse_mad_salary, looks_like_challenge,
@@ -133,7 +133,11 @@ class JobliaScraper(BaseScraper):
         mode = await self._get_mode()
         existing_urls = await self._existing_urls("Joblia")
         max_details = await self._int_setting("joblia_max_details", 30, 1, 100)
-        max_pages = await self._int_setting("joblia_max_pages", 5, 1, 20)
+        max_pages = await self._int_setting("joblia_max_pages", 8, 1, 20)
+        # Mirror-diff cache: links already deep-processed (kept or rejected)
+        # in earlier runs are not detail-fetched again.
+        seen_cache = await self._load_seen_dict("joblia_seen")
+        seen_new: list = []
 
         def run_in_thread():
             try:
@@ -153,6 +157,17 @@ class JobliaScraper(BaseScraper):
                                 user_agent=_USER_AGENT,
                                 viewport={"width": 1280, "height": 800},
                             )
+
+                            async def _route_handler(route):
+                                if route.request.resource_type in ("image", "media", "font"):
+                                    await route.abort()
+                                else:
+                                    await route.continue_()
+                            try:
+                                await ctx.route("**/*", _route_handler)
+                            except Exception:
+                                pass
+
                             page = await ctx.new_page()
                             # Pass Hostinger browser-check once; cookies then
                             # unlock REST + detail requests on this context.
@@ -164,6 +179,7 @@ class JobliaScraper(BaseScraper):
                                 title = ""
                             if "browser" in (title or "").lower():
                                 await asyncio.sleep(5)
+                            print("Joblia: browser check passed — scanning REST API")
 
                             # --- Discovery: paginated REST metadata ---
                             candidates = []
@@ -202,22 +218,34 @@ class JobliaScraper(BaseScraper):
                                     hay = f"{title} {excerpt} {' '.join(terms)}"
                                     if any(_term_in(hay, ex) for ex in exclude_terms):
                                         continue
+                                    if link in seen_cache:
+                                        continue
                                     if not passes_domain_gate(title, f"{excerpt} {' '.join(terms)}", gate_terms, is_custom):
                                         continue
+                                    _score, _ = domain_token_counts(title, f"{excerpt} {' '.join(terms)}", gate_terms)
+                                    if mode == "internship_scout" and title_looks_internship(title):
+                                        _score += 5
                                     candidates.append({
                                         "title": title,
                                         "link": link,
                                         "date": item.get("date") or "",
                                         "terms": terms,
+                                        "score": _score,
                                     })
+                                print(f"Joblia: scanning REST page {page_no} (candidates {len(candidates)})")
                                 if len(items) < 100:
                                     break
 
+                            # Rank by domain proof in title, then newest —
+                            # detail budget goes to the strongest candidates.
+                            candidates.sort(key=lambda c: (c.get("score", 0), c.get("date", "")), reverse=True)
                             print(f"Joblia: {len(candidates)} metadata candidates after preset gate")
                             seen_title_company = set()
 
                             # --- Details: JSON-LD, authoritative re-verify ---
-                            for cand in candidates[:max_details]:
+                            for _di, cand in enumerate(candidates[:max_details], 1):
+                                if _di % 5 == 0 or _di == 1:
+                                    print(f"Joblia: checking details {_di}/{min(len(candidates), max_details)} (kept {len(leads)} so far)")
                                 try:
                                     resp = await ctx.request.get(cand["link"], timeout=30_000)
                                     if resp.status != 200:
@@ -226,6 +254,7 @@ class JobliaScraper(BaseScraper):
                                     if looks_like_challenge(html[:4000]):
                                         print("Joblia: detail hit browser-check, skipping")
                                         continue
+                                    seen_new.append(cand["link"])
                                     ld = parse_jobposting(html)
                                     fb = None
                                     if ld:
@@ -238,20 +267,26 @@ class JobliaScraper(BaseScraper):
                                             continue
                                         title, desc_text = fb["title"], fb["desc_text"]
                                     if len(desc_text) < 120:
+                                        print(f"Joblia: rejected (short desc): {title}")
                                         continue
                                     full = f"{title}\n{desc_text}"
                                     if any(_term_in(full, ex) for ex in exclude_terms):
+                                        print(f"Joblia: rejected (exclude term): {title}")
                                         continue
                                     if not passes_domain_gate(title, desc_text, gate_terms, is_custom):
+                                        print(f"Joblia: rejected (domain gate): {title}")
                                         continue
                                     etype = ld_employment_type(ld) if ld else ""
                                     if mode == "internship_scout" and etype and "INTERN" not in etype:
+                                        print(f"Joblia: rejected (not INTERN type): {title}")
                                         continue
                                     if mode == "internship_scout" and not etype and not any(
                                         _term_in(title, t) for t in PRECISE_SINGLES | {"pfe", "pfa"}
                                     ):
+                                        print(f"Joblia: rejected (not intern-titled): {title}")
                                         continue
                                     if mode == "job_hunter" and "INTERN" in etype:
+                                        print(f"Joblia: rejected (INTERN type in job mode): {title}")
                                         continue
 
                                     location = ld_location(ld) if ld else ""
@@ -311,5 +346,11 @@ class JobliaScraper(BaseScraper):
                 print("Joblia: exceeded 600s budget, returning partial results")
                 break
             await asyncio.sleep(0.5)
+
+        if seen_new:
+            now_ts = int(datetime.now().timestamp())
+            for link in seen_new:
+                seen_cache[link] = now_ts
+            await self._store_seen_dict("joblia_seen", seen_cache, cap=12000)
 
         return leads_result

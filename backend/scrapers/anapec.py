@@ -126,6 +126,10 @@ class AnapecScraper(BaseScraper):
         mode = await self._get_mode()
         existing_urls = await self._existing_urls("ANAPEC")
         max_details = await self._int_setting("anapec_max_details", 20, 1, 100)
+        max_pages = await self._int_setting("anapec_max_pages", 3, 1, 10)
+        seen_cache = await self._load_seen_dict("anapec_seen")
+        processed_this_run = {}
+        skipped_seen = 0
 
         # ANAPEC's cert chain is rejected by this machine's Python trust store
         # (browsers accept it) — verify=False scoped to this client only.
@@ -133,6 +137,11 @@ class AnapecScraper(BaseScraper):
             headers={"User-Agent": _USER_AGENT}, timeout=30,
             follow_redirects=True, verify=False,
         ) as client:
+            # Discovery: first listing page, then follow any pagination
+            # links it contains (best-effort; ?page= is documented ignored,
+            # so absence of links simply means the single proven page).
+            listing_pages = [_LISTING]
+            page_htmls = []
             try:
                 resp = await client.get(_LISTING)
                 if resp.status_code != 200:
@@ -146,26 +155,54 @@ class AnapecScraper(BaseScraper):
             if looks_like_challenge(listing_html[:4000]):
                 print("ANAPEC: listing looks like a challenge page")
                 return leads
+            page_htmls.append(listing_html)
+            try:
+                from urllib.parse import urljoin
+                extra_pages = []
+                for href in re.findall(r'href="([^"]*page[^"]*)"', listing_html):
+                    full = urljoin(_LISTING, href.replace("&amp;", "&"))
+                    if full.startswith("http") and full not in listing_pages and full not in extra_pages:
+                        extra_pages.append(full)
+                for extra in extra_pages[: max_pages - 1]:
+                    try:
+                        r2 = await client.get(extra)
+                        if r2.status_code == 200 and not looks_like_challenge(r2.text[:4000]):
+                            page_htmls.append(r2.text)
+                            listing_pages.append(extra)
+                    except Exception:
+                        continue
+            except Exception:
+                pass
 
             offer_ids = []
             seen_ids = set()
-            for oid in _ID_RE.findall(listing_html):
-                url = f"{_DETAIL_BASE}/{oid}/display"
-                if oid in seen_ids or url in existing_urls:
-                    continue
-                seen_ids.add(oid)
-                offer_ids.append(url)
-            print(f"ANAPEC: {len(offer_ids)} unseen offer(s) on listing page")
+            for html in page_htmls:
+                for oid in _ID_RE.findall(html):
+                    url = f"{_DETAIL_BASE}/{oid}/display"
+                    if oid in seen_ids or url in existing_urls:
+                        continue
+                    seen_ids.add(oid)
+                    if oid in seen_cache:
+                        skipped_seen += 1
+                        continue
+                    offer_ids.append((int(oid), url))
+            # Highest ids are the newest offers — spend the detail budget there.
+            offer_ids.sort(key=lambda t: t[0], reverse=True)
+            offer_urls = [u for _, u in offer_ids]
+            print(f"ANAPEC: {len(page_htmls)} listing page(s), {len(offer_urls)} unseen offer(s) ({skipped_seen} skipped via mirror cache)")
 
             seen_title_company = set()
             conn_failures = 0
-            for url in offer_ids[:max_details]:
+            for url in offer_urls[:max_details]:
                 try:
                     resp = await client.get(url)
                     if resp.status_code != 200:
                         continue
                     html = resp.text
                     conn_failures = 0
+                    _oid_m = _ID_RE.search(url)
+                    if _oid_m:
+                        processed_this_run[_oid_m.group(1)] = int(datetime.now().timestamp())
                     if looks_like_challenge(html[:4000]):
                         continue
                     parsed = _parse_detail(html)
@@ -221,5 +258,8 @@ class AnapecScraper(BaseScraper):
                     continue
                 await asyncio.sleep(random.uniform(0.4, 0.9))
 
-        print(f"ANAPEC: kept {len(leads)} leads")
+        if processed_this_run:
+            seen_cache.update(processed_this_run)
+            await self._store_seen_dict("anapec_seen", seen_cache, cap=8000)
+        print(f"ANAPEC: kept {len(leads)} leads ({len(processed_this_run)} newly processed, {skipped_seen} skipped via mirror cache)")
         return leads

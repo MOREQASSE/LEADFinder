@@ -128,6 +128,14 @@ async def lead_age_counts(db: AsyncSession = Depends(get_db), current_user: User
     return {"total": int(row[0] or 0), "today": int(row[1] or 0), "week": int(row[2] or 0), "month": int(row[3] or 0)}
 
 
+@router.get("/scrape-progress")
+async def scrape_progress(current_user: User = Depends(get_current_user)):
+    """Live per-platform milestones from running scraper workers
+    (stage + latest real log line). Polled by the Get Leads console."""
+    from scrapers.runner import get_progress_snapshot
+    return {"platforms": get_progress_snapshot()}
+
+
 @router.get("/{lead_id}", response_model=LeadOut)
 async def get_lead(lead_id: int, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     result = await db.execute(select(Lead).where(Lead.id == lead_id))

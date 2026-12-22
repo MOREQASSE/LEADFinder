@@ -141,6 +141,64 @@ class ScrapedResult:
         self.error = error
 
 
+# ── Live progress registry (polled by the Get Leads console) ─────────
+# The worker's stdout lines are tailed here as they happen; each line is
+# classified into a human stage. This is real work signal — which shard,
+# how many candidates, which detail is being checked — not a fake spinner.
+import re as _re
+import threading as _threading
+
+PROGRESS: dict = {}
+_PROGRESS_LOCK = _threading.Lock()
+_ANSI_RE = _re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _classify_stage(line: str, previous: str = "Working") -> str:
+    low = line.lower()
+    if "challenge" in low or "aborting run" in low or "blocked" in low:
+        return "Blocked — skipping cleanly"
+    if "kept" in low and "leads" in low:
+        return "Finishing"
+    if "candidates" in low or "unique jobs" in low or "entries before dedupe" in low:
+        return "Candidates found"
+    if "deep scanning" in low or "checking details" in low or "detail" in low:
+        return "Checking details"
+    if "error" in low or "failed" in low:
+        return "Hit an error — continuing"
+    if "searching" in low or "shard" in low or "scanning rest" in low or "sitemap" in low or "feed" in low:
+        return "Searching"
+    return previous
+
+
+def _progress_update(platform: str, line: str = "", stage: str | None = None,
+                     done: bool = False, error: str | None = None):
+    clean = _ANSI_RE.sub("", line or "").strip()
+    # Strip leading timestamps some scrapers prepend.
+    clean = _re.sub(r"^\[[^\]]{8,40}\]\s*", "", clean)
+    with _PROGRESS_LOCK:
+        entry = PROGRESS.get(platform) or {
+            "stage": "Starting", "message": "Worker launched",
+            "started_at": time.time(), "updated_at": time.time(),
+            "done": False, "error": None,
+        }
+        if entry.get("done") and stage is None:
+            return  # late log lines must not overwrite the final state
+        if clean:
+            entry["message"] = clean[:110]
+        entry["stage"] = stage or (_classify_stage(clean, entry["stage"]) if clean else entry["stage"])
+        entry["updated_at"] = time.time()
+        if done:
+            entry["done"] = True
+        if error is not None:
+            entry["error"] = error
+        PROGRESS[platform] = entry
+
+
+def get_progress_snapshot() -> dict:
+    with _PROGRESS_LOCK:
+        return {k: dict(v) for k, v in PROGRESS.items()}
+
+
 def _kill_tree(proc):
     try:
         proc.kill()
@@ -175,22 +233,43 @@ def _run_blocking(platform_name: str, timeout_s: int):
     log_path = LOG_DIR / f"platform_{platform_name.replace(' ', '_')}.log"
     out_fd, out_path = tempfile.mkstemp(prefix=f"scrape_{platform_name}_", suffix=".json")
     os.close(out_fd)
-    log_file = open(log_path, "ab")
+    log_file = open(log_path, "a", encoding="utf-8", errors="replace")
     proc = None
+    reader = None
     job_handle = _create_kill_on_close_job()
+    _progress_update(platform_name, "", stage="Starting", done=False, error=None)
+    PROGRESS[platform_name]["started_at"] = time.time()
     try:
         proc = subprocess.Popen(
             [sys.executable, "-m", "scrapers.platform_worker", platform_name, out_path],
             cwd=str(BACKEND_DIR),
-            stdout=log_file,
-            stderr=log_file,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace", bufsize=1,
         )
         if job_handle:
             _assign_to_job(job_handle, proc.pid)
+
+        def _reader():
+            try:
+                for raw in proc.stdout:
+                    try:
+                        log_file.write(raw if raw.endswith("\n") else raw + "\n")
+                        log_file.flush()
+                    except Exception:
+                        pass
+                    _progress_update(platform_name, raw)
+            except Exception:
+                pass
+
+        reader = _threading.Thread(target=_reader, daemon=True, name=f"progress-{platform_name}")
+        reader.start()
         try:
             proc.wait(timeout=timeout_s)
         except subprocess.TimeoutExpired:
             _kill_tree(proc)
+            _progress_update(platform_name, "", stage="Timed out", done=True,
+                             error=f"Timed out after {timeout_s}s")
             tail = _read_log_tail(log_path)
             return [], f"{platform_name} timed out after {timeout_s}s (killed). {tail}"
         # Parse result file if the worker got that far.
@@ -199,9 +278,16 @@ def _run_blocking(platform_name: str, timeout_s: int):
                 payload = json.load(fh)
         except Exception:
             tail = _read_log_tail(log_path)
+            _progress_update(platform_name, "", stage="Failed", done=True,
+                             error=f"Worker crashed (exit {proc.returncode})")
             return [], f"{platform_name} worker crashed (exit {proc.returncode}). {tail}"
         if payload.get("error"):
+            _progress_update(platform_name, "", stage="Failed", done=True,
+                             error=str(payload["error"])[:200])
             return [], str(payload["error"])[:500]
+        _progress_update(platform_name, "", stage="Done", done=True,
+                         error=None)
+        PROGRESS[platform_name]["message"] = f"Kept {len(payload.get('leads', []))} leads"
         from scrapers.base import ScrapedLead
         leads = []
         for item in payload.get("leads", []):
@@ -221,6 +307,8 @@ def _run_blocking(platform_name: str, timeout_s: int):
     except Exception as e:
         return [], f"{platform_name} runner error: {e}"
     finally:
+        if reader is not None:
+            reader.join(timeout=3)
         # Closing the job handle kills any worker-tree survivors
         # (e.g. an orphaned Chromium from a hard-crashed worker).
         _close_handle(job_handle)

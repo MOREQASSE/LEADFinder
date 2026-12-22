@@ -80,6 +80,13 @@ async def _main(platform_name: str) -> dict:
 
 
 def main():
+    # Line-buffered output: the hard os._exit below would otherwise discard
+    # everything still sitting in Python's stdout buffer (platform logs).
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(line_buffering=True)
+        except Exception:
+            pass
     if len(sys.argv) != 3:
         print("usage: platform_worker <PlatformName> <output_json_path>", file=sys.stderr)
         sys.exit(2)

@@ -77,6 +77,29 @@ GENERIC_GATE_TOKENS = {
 }
 
 
+def _rank_gate_terms(terms) -> list:
+    """Rank preset terms by specificity (strong domain tokens first, then
+    multiword, then length) — used to partition search coverage across runs."""
+    def specificity(term):
+        strong = _strong_domain_tokens([term])
+        return (len(strong), 1 if " " in term else 0, min(len(term), 40))
+    seen = set()
+    unique = []
+    for t in terms or []:
+        if t not in seen:
+            seen.add(t)
+            unique.append(t)
+    return sorted(unique, key=specificity, reverse=True)
+
+
+def _rotated_slice(ranked: list, cursor: int, count: int) -> list:
+    if not ranked:
+        return []
+    start_at = (cursor or 0) % len(ranked)
+    take = min(count, len(ranked))
+    return [ranked[(start_at + i) % len(ranked)] for i in range(take)]
+
+
 def _norm_token(tok: str) -> str:
     # No blind plural stripping: it mangles francais->francai, devops->devop,
     # sans->san. Prefix containment in _token_hit handles plural variants
@@ -445,6 +468,52 @@ class BaseScraper(ABC):
             return {row[0] for row in result.fetchall()}
         except Exception:
             return set()
+
+    async def _save_setting(self, key: str, value: str):
+        if not self.db:
+            return
+        try:
+            from sqlalchemy import select
+            from models import Setting
+            result = await self.db.execute(select(Setting).where(Setting.key == key))
+            row = result.scalar_one_or_none()
+            if row:
+                row.value = value
+            else:
+                self.db.add(Setting(key=key, value=value))
+            await self.db.commit()
+        except Exception:
+            try:
+                await self.db.rollback()
+            except Exception:
+                pass
+
+    async def _load_seen_dict(self, setting_key: str) -> dict:
+        """Mirror-diff cache: {item_key: marker} persisted in settings."""
+        if not self.db:
+            return {}
+        try:
+            import json
+            from utils.settings_loader import get_setting
+            raw = await get_setting(self.db, setting_key, "")
+            if raw:
+                data = json.loads(raw)
+                if isinstance(data, dict):
+                    return data
+        except Exception:
+            pass
+        return {}
+
+    async def _store_seen_dict(self, setting_key: str, data: dict, cap: int = 12000):
+        if not self.db or not data:
+            return
+        if len(data) > cap:
+            data = dict(list(data.items())[-cap:])
+        try:
+            import json
+            await self._save_setting(setting_key, json.dumps(data, ensure_ascii=False))
+        except Exception:
+            pass
 
     async def _int_setting(self, key: str, default: int, lo: int = 1, hi: int = 100) -> int:
         raw = ""

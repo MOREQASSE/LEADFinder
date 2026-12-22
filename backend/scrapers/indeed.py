@@ -30,7 +30,8 @@ from urllib.parse import urlencode, urlparse, urlunparse, parse_qs, urljoin
 
 from scrapers.base import (
     BaseScraper, ScrapedLead, _term_in, fold_text, passes_domain_gate,
-    title_looks_internship,
+    title_looks_internship, domain_token_counts, _rank_gate_terms,
+    _rotated_slice, is_connection_error,
 )
 from scrapers.jobposting import looks_like_challenge
 from sqlalchemy import select
@@ -160,17 +161,35 @@ class IndeedScraper(BaseScraper):
         mode = await self._get_mode()
         loc_fold = fold_text(location)
         host = "ma.indeed.com" if any(x in loc_fold for x in ("morocco", "maroc")) else "www.indeed.com"
-        queries = gate_terms[:3]
+        # Partitioned coverage: rank terms by specificity and rotate a slice
+        # each run (previously only the first 3 terms were ever searched).
+        # Pagination via &start= offsets (10-step; overlaps dedupe safely).
+        max_queries = await self._int_setting("indeed_max_queries", 6, 1, 20)
+        pages_per_query = await self._int_setting("indeed_pages_per_query", 2, 1, 4)
+        cursor = 0
+        if self.db:
+            try:
+                from utils.settings_loader import get_setting
+                cursor = int(await get_setting(self.db, "indeed_query_cursor", "0") or 0)
+            except Exception:
+                cursor = 0
+        ranked = _rank_gate_terms(gate_terms)
+        queries = _rotated_slice(ranked, cursor, max_queries)
+        if self.db and queries:
+            await self._save_setting("indeed_query_cursor", str(cursor + len(queries)))
         urls = []
         for kw in queries:
-            params = {"q": kw, "fromage": "30" if mode == "internship_scout" else "14"}
-            if location:
-                params["l"] = location
-            if mode == "internship_scout":
-                params["jt"] = "internship"
-            if host == "ma.indeed.com":
-                params["hl"] = "fr"
-            urls.append((f"https://{host}/jobs?{urlencode(params)}", kw))
+            for page_idx in range(pages_per_query):
+                params = {"q": kw, "fromage": "30" if mode == "internship_scout" else "14"}
+                if location:
+                    params["l"] = location
+                if mode == "internship_scout":
+                    params["jt"] = "internship"
+                if host == "ma.indeed.com":
+                    params["hl"] = "fr"
+                if page_idx:
+                    params["start"] = str(page_idx * 10)
+                urls.append((f"https://{host}/jobs?{urlencode(params)}", kw))
         return urls, gate_terms, exclude_terms, mode, host
 
     @staticmethod
@@ -248,7 +267,9 @@ class IndeedScraper(BaseScraper):
         used_keywords = [kw for _, kw in search_urls]
         is_custom = await self._has_custom_keywords()
         existing_urls = await self._existing_urls("Indeed")
-        max_details = await self._int_setting("indeed_max_details", 10, 1, 50)
+        max_details = await self._int_setting("indeed_max_details", 15, 1, 50)
+        seen_cache = await self._load_seen_dict("indeed_seen_jobs")
+        seen_new: list = []
 
         def run_in_thread():
             try:
@@ -299,14 +320,27 @@ class IndeedScraper(BaseScraper):
                                     user_agent=_USER_AGENT, viewport=_VIEWPORT,
                                     locale=locale, timezone_id=tz, proxy=proxy_cfg,
                                 )
+                            async def _route_handler(route):
+                                if route.request.resource_type in ("image", "media", "font"):
+                                    await route.abort()
+                                else:
+                                    await route.continue_()
+                            try:
+                                await ctx.route("**/*", _route_handler)
+                            except Exception:
+                                pass
+
                             page = ctx.pages[0] if (persistent and ctx.pages) else await ctx.new_page()
                             await _apply_stealth(page)
 
                             all_cards: list = []
                             challenged = False
+                            conn_failures = 0
                             for search_url, _kw in search_urls:
+                                print(f"Indeed: searching '{_kw}'")
                                 try:
                                     await page.goto(search_url, wait_until="domcontentloaded", timeout=25_000)
+                                    conn_failures = 0
                                     await _random_delay()
                                     try:
                                         await page.wait_for_selector(
@@ -321,9 +355,33 @@ class IndeedScraper(BaseScraper):
                                             challenged = True
                                             break
                                         continue
-                                    all_cards.extend(await self._extract_cards(page))
+                                    # Fast path: single JS pass; DOM fallback inside _extract_cards.
+                                    js_cards = []
+                                    try:
+                                        js_cards = await page.evaluate("""() => {
+                                          const out = [];
+                                          document.querySelectorAll('div.job_seen_beacon, td.resultContent').forEach(card => {
+                                            const a = card.querySelector("a.jcs-JobTitle, a[id^='job_'], a[role='button']");
+                                            if (!a) return;
+                                            const ts = a.querySelector('span');
+                                            const t = (ts ? ts.innerText : a.innerText) || '';
+                                            const c = card.querySelector("[data-testid='company-name']");
+                                            const l = card.querySelector("[data-testid='text-location']");
+                                            const s = card.querySelector("[data-testid='attribute_snippet'], [data-testid='attribute_snippet_text'], div.salary-snippet, div.metadata");
+                                            out.push({title: t.trim(), href: a.getAttribute('href') || '', company: c ? c.innerText.trim() : '', location: l ? l.innerText.trim() : '', salary_text: s ? s.innerText.trim() : ''});
+                                          });
+                                          return out;
+                                        }""") or []
+                                    except Exception:
+                                        js_cards = []
+                                    all_cards.extend(js_cards if js_cards else await self._extract_cards(page))
                                 except Exception as e:
                                     print(f"Indeed: search error ({search_url}): {e}")
+                                    if is_connection_error(e):
+                                        conn_failures += 1
+                                        if conn_failures >= 3:
+                                            print("Indeed: DNS/connection failing repeatedly — aborting search phase cleanly")
+                                            break
                                     continue
                                 if challenged:
                                     break
@@ -347,6 +405,8 @@ class IndeedScraper(BaseScraper):
                                 utm_url = _add_utm(job_url)
                                 if job_url in existing_urls or utm_url in existing_urls:
                                     continue
+                                if job_url in seen_cache:
+                                    continue
                                 if job_url in seen_hrefs:
                                     continue
                                 seen_hrefs.add(job_url)
@@ -365,10 +425,16 @@ class IndeedScraper(BaseScraper):
                                     continue
                                 seen_title_company.add(dedupe_key)
 
+                                _score, _ = domain_token_counts(card["title"], card_text, gate_terms)
+                                if mode == "internship_scout" and title_looks_internship(card["title"]):
+                                    _score += 5
+                                card["score"] = _score
                                 card["job_url"] = job_url
                                 card["utm_url"] = utm_url
+                                seen_new.append(job_url)
                                 candidates.append(card)
 
+                            candidates.sort(key=lambda c: c.get("score", 0), reverse=True)
                             print(f"Indeed: {len(candidates)} candidates after card gate "
                                   f"({len(all_cards)} cards seen)")
 
@@ -377,17 +443,22 @@ class IndeedScraper(BaseScraper):
                                     description = await self._fetch_description(page, card["job_url"])
                                     await _random_delay()
                                     if len(description) < 120:
+                                        print(f"Indeed: rejected (short desc): {card['title']}")
                                         continue
                                     combined = f"{card['title']}\n{description}"
                                     if any(_term_in(combined, ex) for ex in exclude_terms):
+                                        print(f"Indeed: rejected (exclude term): {card['title']}")
                                         continue
                                     if not passes_domain_gate(card["title"], description, gate_terms, is_custom):
+                                        print(f"Indeed: rejected (domain gate): {card['title']}")
                                         continue
 
                                     is_intern = title_looks_internship(card["title"])
                                     if mode == "internship_scout" and not is_intern:
+                                        print(f"Indeed: rejected (not intern-titled): {card['title']}")
                                         continue
                                     if mode == "job_hunter" and is_intern:
+                                        print(f"Indeed: rejected (intern-titled in job mode): {card['title']}")
                                         continue
 
                                     salary_text = card["salary_text"]
@@ -441,5 +512,11 @@ class IndeedScraper(BaseScraper):
                 print("Indeed: exceeded 600s budget, returning partial results")
                 break
             await asyncio.sleep(0.5)
+
+        if seen_new:
+            now_ts = int(datetime.now().timestamp())
+            for job_url in seen_new:
+                seen_cache[job_url] = now_ts
+            await self._store_seen_dict("indeed_seen_jobs", seen_cache, cap=12000)
 
         return leads_result

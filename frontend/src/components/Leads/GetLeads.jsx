@@ -93,6 +93,8 @@ export default function GetLeads() {
   const [results, setResults] = React.useState(null)
   const [error, setError] = React.useState(null)
   const [scrapeProgress, setScrapeProgress] = React.useState([])
+  const [liveProgress, setLiveProgress] = React.useState({})
+  const [nowTick, setNowTick] = React.useState(Date.now())
   const [currentPlatformIdx, setCurrentPlatformIdx] = React.useState(-1)
   const stopRef = React.useRef(false)
   const abortRef = React.useRef(null)
@@ -115,6 +117,20 @@ export default function GetLeads() {
     })
   }, [])
 
+  // Poll real worker milestones while a scrape run is active.
+  React.useEffect(() => {
+    if (!loading) return undefined
+    const poll = () => {
+      api.get('/leads/scrape-progress')
+        .then(r => { if (r.data?.platforms) setLiveProgress(r.data.platforms) })
+        .catch(() => {})
+    }
+    poll()
+    const pollTimer = setInterval(poll, 1500)
+    const tickTimer = setInterval(() => setNowTick(Date.now()), 1000)
+    return () => { clearInterval(pollTimer); clearInterval(tickTimer) }
+  }, [loading])
+
   const toggleAll = () => {
     setSelected(prev => prev.length === PLATFORMS.length ? [] : PLATFORMS.map(p => p.id))
   }
@@ -136,7 +152,8 @@ export default function GetLeads() {
       if (stopRef.current) break
       const platform = selected[i]
       setCurrentPlatformIdx(i)
-      setScrapeProgress(prev => prev.map((item, idx) => idx === i ? { ...item, status: 'loading' } : item))
+      const startedAt = Date.now()
+      setScrapeProgress(prev => prev.map((item, idx) => idx === i ? { ...item, status: 'loading', startedAt } : item))
       const controller = new AbortController()
       abortRef.current = controller
       try {
@@ -159,14 +176,14 @@ export default function GetLeads() {
         }
         finalResults.results.push(result)
         finalResults.total_new += result.new_leads || 0
-        setScrapeProgress(prev => prev.map((item, idx) => idx === i ? { ...item, status: 'done', leads_found: result.leads_found, new_leads: result.new_leads } : item))
+        setScrapeProgress(prev => prev.map((item, idx) => idx === i ? { ...item, status: 'done', leads_found: result.leads_found, new_leads: result.new_leads, durationSec: Math.round((Date.now() - startedAt) / 1000) } : item))
       } catch (err) {
         if (axios.isCancel(err)) {
           setScrapeProgress(prev => prev.map((item, idx) => idx === i ? { ...item, status: 'cancelled' } : item))
           break
         }
         const errorMsg = err.response?.data?.detail || 'Failed to fetch'
-        setScrapeProgress(prev => prev.map((item, idx) => idx === i ? { ...item, status: 'error', error: errorMsg } : item))
+        setScrapeProgress(prev => prev.map((item, idx) => idx === i ? { ...item, status: 'error', error: errorMsg, durationSec: Math.round((Date.now() - startedAt) / 1000) } : item))
         finalResults.results.push({ platform, leads_found: 0, new_leads: 0, error: errorMsg })
       }
       await new Promise(r => setTimeout(r, 500))
@@ -355,7 +372,13 @@ export default function GetLeads() {
                     'bg-emerald-400 text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]'
                   }`}>
                     <i className={`fa-solid ${loading ? 'fa-spinner fa-spin' : 'fa-check-circle'}`}></i>
-                    {loading ? 'Scanning…' : scrapeProgress.some(i => i.status === 'cancelled') ? 'Stopped' : 'Complete'}
+                    {loading ? (
+                      (() => {
+                        const active = scrapeProgress[currentPlatformIdx]
+                        const secs = active?.startedAt ? Math.max(0, Math.round((nowTick - active.startedAt) / 1000)) : 0
+                        return `Scanning… ${secs}s`
+                      })()
+                    ) : scrapeProgress.some(i => i.status === 'cancelled') ? 'Stopped' : 'Complete'}
                   </span>
                   {loading && (
                     <button onClick={handleStop}
@@ -401,9 +424,12 @@ export default function GetLeads() {
                               {pf?.name || item.platform}
                             </span>
                             {isActive && (
-                              <div className="flex items-center gap-1.5 mt-0.5">
-                                <span className="w-1 h-1 bg-orange-500 animate-pulse" />
-                                <span className="text-[11px] font-bold text-orange-500">Scanning…</span>
+                              <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                                <span className="w-1 h-1 bg-orange-500 animate-pulse shrink-0" />
+                                <span className="text-[11px] font-bold text-orange-600 truncate">
+                                  {liveProgress[item.platform]?.message || 'Scanning…'}
+                                  <span className="text-orange-400 font-black"> · {item.startedAt ? Math.max(0, Math.round((nowTick - item.startedAt) / 1000)) : 0}s</span>
+                                </span>
                               </div>
                             )}
                           </div>
@@ -411,6 +437,7 @@ export default function GetLeads() {
                         <div className="flex items-center gap-3 text-xs font-bold">
                           {item.status === 'done' && (
                             <>
+                              {item.durationSec != null && <span className="text-gray-400">{item.durationSec}s</span>}
                               <span className="text-gray-500">{item.leads_found} found</span>
                               <span className="bg-emerald-500 text-white border-[2px] border-black px-2 py-0.5 text-[10px] shadow-[1px_1px_0px_0px_rgba(0,0,0,1)]">+{item.new_leads}</span>
                               <i className="fa-solid fa-circle-check text-emerald-500 text-sm"></i>

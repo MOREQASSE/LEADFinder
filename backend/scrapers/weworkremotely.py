@@ -23,6 +23,19 @@ from scrapers.base import (
 from scrapers.jobposting import html_to_text
 
 _FEED = "https://weworkremotely.com/remote-jobs.rss"
+# Best-effort category partitions: the main feed only carries the latest
+# window, category feeds surface older postings per specialty. Any feed
+# that fails (403 bot-wall etc.) is skipped — the main feed always runs.
+_CATEGORY_FEEDS = [
+    "https://weworkremotely.com/categories/remote-programming-jobs.rss",
+    "https://weworkremotely.com/categories/remote-design-jobs.rss",
+    "https://weworkremotely.com/categories/remote-marketing-jobs.rss",
+    "https://weworkremotely.com/categories/remote-copywriting-jobs.rss",
+    "https://weworkremotely.com/categories/remote-business-jobs.rss",
+    "https://weworkremotely.com/categories/remote-sales-jobs.rss",
+    "https://weworkremotely.com/categories/remote-support-jobs.rss",
+    "https://weworkremotely.com/categories/remote-customer-support-jobs.rss",
+]
 _USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -82,31 +95,47 @@ class WeWorkRemotelyScraper(BaseScraper):
         mode = await self._get_mode()
         existing_urls = await self._existing_urls("WeWorkRemotely")
         max_leads = await self._int_setting("weworkremotely_max_leads", 20, 1, 100)
+        seen_cache = await self._load_seen_dict("weworkremotely_seen")
 
+        entries = []
+        feeds_ok = 0
         try:
             async with httpx.AsyncClient(
                 headers={"User-Agent": _USER_AGENT}, timeout=60, follow_redirects=True
             ) as client:
-                resp = await client.get(_FEED)
-                if resp.status_code != 200:
-                    print(f"WeWorkRemotely: feed returned {resp.status_code}")
-                    return leads
-                feed_text = resp.text
+                for feed_url in [_FEED] + _CATEGORY_FEEDS:
+                    try:
+                        resp = await client.get(feed_url)
+                    except Exception as e:
+                        print(f"WeWorkRemotely: feed fetch failed {feed_url}: {e}")
+                        continue
+                    if resp.status_code != 200:
+                        print(f"WeWorkRemotely: feed {feed_url} returned {resp.status_code}")
+                        continue
+                    feeds_ok += 1
+
+                    def _parse(text=resp.text):
+                        import feedparser
+                        return feedparser.parse(text)
+
+                    parsed = await asyncio.to_thread(_parse)
+                    entries.extend(getattr(parsed, "entries", []) or [])
         except Exception as e:
             print(f"WeWorkRemotely: feed fetch failed: {e}")
             return leads
 
-        def _parse():
-            import feedparser
-            return feedparser.parse(feed_text)
-
-        feed = await asyncio.to_thread(_parse)
-        entries = getattr(feed, "entries", []) or []
         if not entries:
-            print("WeWorkRemotely: feed parsed 0 entries")
+            print("WeWorkRemotely: feeds parsed 0 entries")
             return leads
 
+        # Newest first so the max_leads cap keeps the freshest matches.
+        entries.sort(key=lambda e: (_parse_date(e) or datetime.min), reverse=True)
+        print(f"WeWorkRemotely: {feeds_ok} feed(s) ok, {len(entries)} entries before dedupe")
+
         examined = 0
+        skipped_seen = 0
+        seen_new = {}
+        now_ts = int(datetime.now().timestamp())
         seen_urls = set()
         for entry in entries:
             raw_url = (entry.get("id") or entry.get("link") or "").strip()
@@ -114,6 +143,10 @@ class WeWorkRemotelyScraper(BaseScraper):
             if not url or url in seen_urls or url in existing_urls:
                 continue
             seen_urls.add(url)
+            if url in seen_cache:
+                skipped_seen += 1
+                continue
+            seen_new[url] = now_ts
             examined += 1
 
             region = str(entry.get("region") or entry.get("location") or "").strip()
@@ -169,5 +202,8 @@ class WeWorkRemotelyScraper(BaseScraper):
             if len(leads) >= max_leads:
                 break
 
-        print(f"WeWorkRemotely: kept {len(leads)} leads ({examined} examined, region+preset gates)")
+        if seen_new:
+            seen_cache.update(seen_new)
+            await self._store_seen_dict("weworkremotely_seen", seen_cache, cap=12000)
+        print(f"WeWorkRemotely: kept {len(leads)} leads ({examined} examined, {skipped_seen} skipped via mirror cache, region+preset gates)")
         return leads

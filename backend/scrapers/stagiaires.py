@@ -27,7 +27,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from scrapers.base import BaseScraper, ScrapedLead, _term_in, fold_text, passes_domain_gate, domain_token_counts, core_domain_tokens, _title_token_set, _token_hit, _norm_token, PRECISE_SINGLES, is_connection_error
+from scrapers.base import BaseScraper, ScrapedLead, _term_in, fold_text, passes_domain_gate, domain_token_counts, core_domain_tokens, _title_token_set, _token_hit, _norm_token, PRECISE_SINGLES, is_connection_error, title_looks_internship
 from scrapers.jobposting import (
     parse_jobposting, html_to_text, ld_company, ld_location,
     ld_employment_type, ld_salary, parse_mad_salary, looks_like_challenge,
@@ -130,6 +130,11 @@ class StagiairesScraper(BaseScraper):
         existing_urls = await self._existing_urls("Stagiaires")
         max_details = await self._int_setting("stagiaires_max_details", 25, 1, 100)
         max_attempts = max_details * 3 + 15
+        # Mirror-diff cache: {loc: lastmod} for offers already deep-processed
+        # in earlier runs — unchanged offers are never re-fetched.
+        seen_cache = await self._load_seen_dict("stagiaires_seen")
+        processed_this_run = {}
+        skipped_unchanged = 0
 
         headers = {
             "User-Agent": _USER_AGENT,
@@ -138,6 +143,7 @@ class StagiairesScraper(BaseScraper):
         }
 
         async with httpx.AsyncClient(headers=headers, timeout=30, follow_redirects=True) as client:
+            print("Stagiaires: reading sitemaps (full offer inventory)")
             # --- Discovery: sitemaps, newest first, unseen only ---
             entries = []
             seen = set()
@@ -153,6 +159,9 @@ class StagiairesScraper(BaseScraper):
                 for loc, lastmod in _parse_sitemap(resp.text):
                     if loc in seen or loc in existing_urls:
                         continue
+                    if loc in seen_cache and seen_cache.get(loc) == lastmod:
+                        skipped_unchanged += 1
+                        continue
                     seen.add(loc)
                     slug_text = _slug_words(loc)
                     if any(_term_in(slug_text, ex) for ex in exclude_terms):
@@ -167,9 +176,11 @@ class StagiairesScraper(BaseScraper):
             _core = core_domain_tokens(gate_terms) if is_custom else set()
 
             def _sort_key(e):
-                slug_tokens = _title_token_set(_slug_words(e[0]))
+                slug_words = _slug_words(e[0])
+                slug_tokens = _title_token_set(slug_words)
                 core_hit = 1 if (_core and any(_token_hit(t, slug_tokens) for t in _core)) else 0
-                return (core_hit, domain_token_counts(_slug_words(e[0]), "", gate_terms)[0], e[1])
+                intern_bonus = 1 if (mode == "internship_scout" and title_looks_internship(slug_words)) else 0
+                return (core_hit, intern_bonus, domain_token_counts(slug_words, "", gate_terms)[0], e[1])
 
             entries.sort(key=_sort_key, reverse=True)
             print(f"Stagiaires: {len(entries)} sitemap candidates after slug gate")
@@ -182,6 +193,8 @@ class StagiairesScraper(BaseScraper):
                 if len(leads) >= max_details or attempts >= max_attempts:
                     break
                 attempts += 1
+                if attempts % 15 == 0:
+                    print(f"Stagiaires: checking details {attempts}/{max_attempts} (kept {len(leads)} so far)")
                 timestamp = None
                 try:
                     resp = await client.get(loc)
@@ -196,6 +209,9 @@ class StagiairesScraper(BaseScraper):
                     if not ld:
                         print(f"Stagiaires: no JobPosting JSON-LD at {loc}")
                         continue
+                    # Authoritatively processed — mirror it so unchanged
+                    # offers skip the detail fetch on future runs.
+                    processed_this_run[loc] = _lastmod
                     title = str(ld.get("title") or "").strip() or _slug_words(loc).title()
                     desc_text = html_to_text(str(ld.get("description") or ""))
                     if len(desc_text) < 120:
@@ -263,5 +279,8 @@ class StagiairesScraper(BaseScraper):
                     continue
                 await asyncio.sleep(random.uniform(0.3, 0.8))
 
-        print(f"Stagiaires: kept {len(leads)} leads ({attempts} detail attempts)")
+        if processed_this_run:
+            seen_cache.update(processed_this_run)
+            await self._store_seen_dict("stagiaires_seen", seen_cache, cap=12000)
+        print(f"Stagiaires: kept {len(leads)} leads ({attempts} detail attempts, {skipped_unchanged} unchanged skipped via mirror cache, {len(processed_this_run)} newly processed)")
         return leads
