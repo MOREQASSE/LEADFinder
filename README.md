@@ -54,7 +54,7 @@
 <p align="center">
   <a href="#rocket-quick-start">
     <kbd>
-      <img src="assets/images/screenshots/dashboard.png" alt="LEADFinder Live Pipeline — dashboard with conversion funnel and platform ROI" width="90%" style="max-width: 820px;" />
+      <img src="assets/images/screenshots/get-leads.png" alt="LEADFinder Get Leads — 15 platform cards with logos, active preset/mode/keywords header, live summary" width="90%" style="max-width: 820px;" />
     </kbd>
   </a>
   <br/>
